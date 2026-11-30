@@ -1,4 +1,4 @@
-import { BOOK_CATALOG } from './books.js?v=blocks-fix-20261130';
+import { BOOK_CATALOG } from './books.js?v=polish-method-20261130';
 // Рендер плана из PlanState. Только отображение: всё, что считается, приходит из шлюза.
 
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -226,6 +226,7 @@ export function planHTML(s, o = {}) {
   x += `<div class="kick"><span>Индивидуальный план развития</span><span${draft ? ' style="color:var(--lt)"' : ''}>${draft ? 'Черновик' : o.manager ? 'Версия для руководителя' : 'Конфиденциально'}</span></div><h1>${esc(s.profile.name || 'Сотрудник')}</h1>`;
   x += `<p class="sub">${esc(s.profile.role)} · период: год, шаги расписаны на ${esc(listRu(s.quarter.months.map(low)))}</p>`;
   x += `<p class="sub">Собран из: ${esc(listRu([...new Set(readable.map(m => low(TYPE_LABEL[m.type] || 'документ')))]) || 'рассказа о работе')}</p><div class="conf">Конфиденциальный документ</div>`;
+  if (!o.export) x += methodologyHTML(true);
   x += mainHTML(s, o);
   if (draft) x += '<div class="toc"><a href="#s1"><span>01</span>Контекст</a><a href="#s2"><span>02</span>Зоны роста</a><a href="#s3"><span>03</span>Направления</a><a href="#s4"><span>04</span>Обучение</a><a href="#s5"><span>05</span>Точки контроля</a></div>';
   x += `<details class="about det"${draft ? '' : ' open'}><summary>О плане и как его читать</summary>`
@@ -284,7 +285,7 @@ export function planHTML(s, o = {}) {
   const refl = s.reflection?.length ? s.reflection : main?.reflection?.length ? main.reflection : ['Что изменилось в этом навыке за квартал?', 'Приведи пример, когда новый подход сработал.', 'Вспомни ситуацию, когда вернулась старая привычка. Что помогло?', 'Что будешь делать иначе в следующем году?'];
   x += '<h2 id="s5"><span class="sn">05</span>Точки контроля: вопросы для саморефлексии</h2><p class="later">Используй эти вопросы после рабочей пробы и на ближайшей сверке.</p><ul>'
     + refl.map(q => `<li>${esc(q)}</li>`).join('') + '</ul>';
-  if (!o.manager && !o.export && main) x += `<details class="reflection-editor"><summary>Изменить вопросы</summary><label>По одному вопросу на строку<textarea data-reflection-text rows="6">${esc(refl.join('\n'))}</textarea></label><button class="btn ghost" data-reflection-save="${esc(main.hypothesis_id)}">Сохранить вопросы</button></details>`;
+  if (!o.manager && !o.export && main) x += `<details class="reflection-editor"><summary>Изменить вопросы</summary><div class="reflection-form"><label><span>Вопросы для саморефлексии</span><small>По одному вопросу на строку · до 8 вопросов</small><textarea data-reflection-text rows="7" aria-label="Вопросы для саморефлексии">${esc(refl.join('\n'))}</textarea></label><button class="btn ghost" data-reflection-save="${esc(main.hypothesis_id)}">Сохранить вопросы</button></div></details>`;
   if (!o.manager && !o.export && s.methodology_version >= 2) {
     const reviews = P.flatMap(id => (dir(s,id).steps || []).filter(st => !st.removed && st.practice?.review_date).map(st => `<li>${esc(st.practice.review_date)} — ${esc(st.text)}: ${st.practice.review_done ? 'сверка проведена' : 'сверка запланирована'}</li>`));
     x += `<div class="private-review"><h4>Твои ближайшие сверки</h4>${reviews.length ? '<ul>' + reviews.join('') + '</ul>' : '<p>Дату сверки можно указать под каждым шагом.</p>'}</div>`;
@@ -300,8 +301,8 @@ export function exportHTML(s, o = {}) {
   return `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>ИПР · ${esc(s.profile.name)}</title><style>${css}</style></head><body>${body}</body></html>`;
 }
 
-export function methodologyHTML() {
-  return `<details class="bdiag methodology"><summary>На чём основан подход</summary>
+export function methodologyHTML(compact = false) {
+  return `<details class="bdiag methodology${compact ? ' methodology-inline' : ''}"><summary>${compact ? 'Как устроен ИПР · методология' : 'На чём основан подход'}</summary>
   <p>Связываем обратную связь с рабочими задачами, предлагаем цель, небольшие пробы, обратную связь и разбор результата. Фокус можно изменить.</p>
   <p>План на год, подробные шаги — на ближайший квартал. После квартала пересмотрите их по результатам практики.</p>
   <p>Подход опирается на исследования постановки целей, обратной связи и переноса обучения в работу. ИПР помогает выбрать фокус развития, спланировать практику и подготовиться к разговору с руководителем или наставником.</p>

@@ -1,7 +1,7 @@
-import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=feedback-20261118';
+import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=polish-method-20261130';
 // Экраны ИПР·AI: вход, материалы, сборка, уточнение, готовый план, вид руководителя.
-import { HttpApi, DemoApi } from './api.js?v=blocks-fix-20261130';
-import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=blocks-fix-20261130';
+import { HttpApi, DemoApi } from './api.js?v=polish-method-20261130';
+import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=polish-method-20261130';
 
 const $ = s => document.querySelector(s);
 const cfg = window.IPR_CONFIG || {};
@@ -258,7 +258,7 @@ function qBody(k) {
   return h;
 }
 function askHTML() {
-  let h = '';
+  let h = methodologyHTML(true);
   const left = questions().filter(q => !confirmed().includes(q)).length;
   if (!left) h += '<div class="ready"><b>Всё уточнено</b><span>Документ готов. Открой его, проверь целиком и скачай для встречи.</span><div class="readybtn"><button class="btn wide" data-go="final">Открыть готовый план</button></div></div>';
   else h += `<div class="intro"><div class="svc">Шаг 02 · уточнение<button class="matbtn" data-hist="1">История</button></div><h2>Осталось ${left} ${plural(left, 'вопрос', 'вопроса', 'вопросов')}</h2><p>Черновик уже собран. Предложенные ответы можно изменить. Открой вопрос, исправь ответ или выбери другой вариант и нажми «Сохранить ответ». Если объяснение в документе не про тебя, отметь это кнопкой «Не про меня».</p></div>`;
@@ -272,7 +272,7 @@ function askHTML() {
   return h;
 }
 function tutorHTML() {
-  return '<div class="msgs" aria-live="polite">' + U.msgs.map(m => `<div class="m ${m.w}">${esc(m.t)}</div>`).join('') + (U.tutorBusy ? '<div class="m t thinking" role="status">Тьютор готовит ответ<span aria-hidden="true"> ···</span></div>' : '') + '</div>';
+  return methodologyHTML(true) + '<div class="msgs" aria-live="polite">' + U.msgs.map(m => `<div class="m ${m.w}">${esc(m.t)}</div>`).join('') + (U.tutorBusy ? '<div class="m t thinking" role="status">Тьютор готовит ответ<span aria-hidden="true"> ···</span></div>' : '') + '</div>';
 }
 function tutorFoot() {
   const sg = ['Почему главное именно это?', `Перенеси шаг 1 на ${low(U.plan.quarter.months[1])}`, 'Сделай короче'];
@@ -339,7 +339,7 @@ function renderFinal() {
     : `<button class="btn ghost sm" data-back="1">Вернуться к правкам</button><div class="fsp"></div><button class="btn ghost sm" data-mview="1" aria-pressed="${!!U.mview}">${U.mview ? 'Моя версия' : 'Глазами руководителя'}</button><button class="btn ghost sm" data-dl="docx">Скачать Word</button><button class="btn sm" data-dl="pdf">Скачать PDF</button>`;
   $('#fdoc').innerHTML = (U.mview && !U.managerOnly ? `<div class="mvnote"><b>Так план увидит руководитель.</b> ${U.mvHidden.length ? `Скрыто: ${esc(listRu(U.mvHidden))}.` : 'Отличий от твоей версии нет.'}</div>` : '') + planHTML(p, { mode: 'final', manager: mv });
   if (U.managerOnly) {
-    $('#fside').innerHTML = '<div class="fcard"><h3>К встрече</h3><p>Прочитай «Главное» и раздел 2. Вопросы для разговора собраны в разделе 6.</p><p class="later">Скрытые цели сотрудника, его личные заметки и отклонённые объяснения в эту версию не входят.</p></div>';
+    $('#fside').innerHTML = '<div class="fcard"><h3>К встрече</h3><p>Прочитай «Главное» и раздел 2. Обсудите выбранные действия и необходимую поддержку.</p><p class="later">Скрытые цели сотрудника, его личные заметки и отклонённые объяснения в эту версию не входят.</p></div>';
     return;
   }
   const Q = U.plan.meeting_questions || [];
@@ -347,7 +347,7 @@ function renderFinal() {
   const A = U.plan.hypotheses.filter(h => !h.rejected);
   $('#fside').innerHTML = `<div class="fcard"><h3>Готово к встрече</h3><p class="ok">${allDone() ? 'Все вопросы уточнены' : 'Есть неподтверждённые ответы'}</p><p>${P.length} ${plural(P.length, 'направление', 'направления', 'направлений')}, ${A.length} ${plural(A.length, 'объяснение', 'объяснения', 'объяснений')}, ${Q.length} ${plural(Q.length, 'вопрос', 'вопроса', 'вопросов')} к руководителю.</p></div>`
     + `<div class="fcard"><h3>Отправить руководителю</h3><p class="later">Руководитель увидит версию без скрытой цели, твоих заметок и отклонённых объяснений.</p>${U.auth?.mode === 'guest' ? '<button class="btn wide" data-sendmgr="1">Получить ссылку для руководителя</button>' : '<div class="field2"><input id="mgrEmail" type="email" placeholder="почта руководителя"></div><button class="btn wide" data-sendmgr="1">Отправить черновик</button>'}${U.mgrLink ? `<div class="field2" style="margin-top:10px"><label for="mgrLink">Ссылка для руководителя</label><input id="mgrLink" type="text" readonly value="${esc(U.mgrLink)}" onclick="this.select()"><small>Скопируй и отправь руководителю. Ссылка действует 14 дней и показывает версию, отправленную последней.</small></div>` : ''}<p style="margin:8px 0 0"><button class="link" data-mview="1">${U.mview ? 'Вернуться к своей версии' : 'Сначала посмотреть глазами руководителя'}</button></p></div>`
-    + '<div class="fcard"><h3>Как подготовиться</h3><ol><li>Прочитай «Главное» и раздел 2. Отметь объяснения, которые не про тебя.</li><li>Проверь, как план увидит руководитель, и отправь его за день до встречи.</li><li>На встрече пройдите по вопросам из раздела 6.</li><li>После встречи внеси договорённости и пересобери план.</li></ol></div>'
+    + '<div class="fcard"><h3>Как подготовиться</h3><ol><li>Прочитай «Главное» и раздел 2. Отметь объяснения, которые не про тебя.</li><li>Проверь, как план увидит руководитель, и отправь его за день до встречи.</li><li>Обсудите выбранный фокус, рабочие действия и необходимую поддержку.</li><li>После встречи внеси договорённости и пересобери план.</li></ol></div>'
     + '<div class="fcard"><h3>Что-то не так?</h3><p>Ответы и объяснения можно поменять, план перестроится. Прошлые версии сохранены в истории.</p><button class="btn ghost wide" data-back="1">Вернуться к правкам</button></div>';
 }
 
