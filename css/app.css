@@ -60,7 +60,7 @@ b,strong{font-weight:600}
 .file{display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
 .file .fi{width:40px;height:40px;background:var(--l6);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;font-size:11px;letter-spacing:.5px;flex:none}
 .file .fn{flex:1;min-width:0}
-.file .fn b{display:block;font-weight:400;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file .fn b{display:block;font-weight:400;font-size:14.5px;white-space:normal;overflow-wrap:anywhere}
 .file .fn small{color:var(--muted);font-size:12.5px}
 .file .x{background:none;border:0;color:var(--faint);font-size:20px;line-height:1;padding:4px}
 .ftype{font-size:11.5px;color:var(--accent-ink);background:var(--l6);padding:1px 8px;margin-left:4px}
@@ -133,7 +133,7 @@ b,strong{font-weight:600}
 .q.done .qn{color:var(--on-dark2)}
 .qt{flex:1;min-width:0}
 .qt b{display:block;font-size:16px;font-weight:400}
-.qt small{display:block;color:var(--on-dark2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qt small{display:block;color:var(--on-dark2);font-size:13px;white-space:normal;overflow-wrap:anywhere}
 .qe{font-size:13px;color:var(--l3)}
 .q.open{border:0;margin:10px -10px;background:var(--white);color:var(--text);border-radius:var(--r);padding:4px 10px 6px}
 .q.open+.q{border-top:0}
@@ -569,3 +569,10 @@ li:hover>.wact,.wact:focus-within{opacity:1}
 .thinking span{animation:thinking 1.2s ease-in-out infinite}@keyframes thinking{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.thinking span{animation:none}}.book-controls select,.field2 select{max-width:100%;width:100%;padding:10px}.book-controls{margin-bottom:20px}.m{white-space:pre-wrap;overflow-wrap:anywhere}.methodology{margin:20px 0}.hrow>b{margin-right:8px}
 
 .export-only{display:none}.practice-controls{display:block;margin:12px 0;padding:12px;background:#f6f5fa}.practice-controls label{display:block;margin:8px 0}.practice-controls textarea{width:100%;min-height:90px}.practice-controls input[type=date]{padding:6px}.practice-controls summary{cursor:pointer}@media print{.practice-controls,.book-controls{display:none!important}.export-only{display:grid}}
+
+
+.meeting-controls{background:#f6f5fa;padding:16px;margin:16px 0}.meeting-controls label{display:block;margin:10px 0}.meeting-controls textarea{width:100%;min-height:120px}.meeting-controls small{display:block;margin:8px 0}.practice-controls textarea,.meeting-controls textarea{font:inherit;line-height:1.5;padding:10px;box-sizing:border-box;resize:vertical}.practice-controls input[type=number]{max-width:100px;margin-left:8px}.shared-summary{white-space:normal;overflow-wrap:anywhere}@media print{.meeting-controls,.private-review{display:none!important}}
+
+.practice-controls>small{display:block;margin-top:10px}.meeting-controls input,.meeting-controls select{margin-left:8px;padding:6px}.meeting-controls .btn{margin:6px 6px 0 0}
+
+.action-review textarea{display:block;width:100%;min-height:100px;margin:8px 0}.action-review button,.book-controls button{margin:6px 8px 6px 0}.book-group{margin:16px 0}

@@ -123,3 +123,4 @@ export class DemoApi {
   async restore(planId, v) { const ver = this.versionsList.find(x => x.version === Number(v)); this.commit(clone(ver.state), `возврат к версии ${v}`); return { plan: this.state, changes: [] }; }
   async send() { return { ok: true, demo: true }; }
 }
+

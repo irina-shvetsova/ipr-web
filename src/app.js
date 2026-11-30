@@ -1,7 +1,7 @@
 import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=feedback-20261118';
 // Экраны ИПР·AI: вход, материалы, сборка, уточнение, готовый план, вид руководителя.
 import { HttpApi, DemoApi } from './api.js?v=startup-20261118';
-import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML } from './render.js?v=methodology-20261124';
+import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=books-actions-20261126';
 
 const $ = s => document.querySelector(s);
 const cfg = window.IPR_CONFIG || {};
@@ -46,10 +46,12 @@ async function change(ops, label) {
     const r = await api.ops(U.planId, ops, label);
     applyResult(r);
     if (r.note) toast(r.note); else if (r.changes?.length) toast('План обновлён: ' + r.changes.map(c => c.text).join(', '));
+    return r;
   } catch (e) { fail(e); } finally { U.busy = false; $('#rb').innerHTML = ''; }
 }
 function applyResult(r) {
   if (!r?.plan) return;
+  U.actionReview = r.action_review || null;
   U.plan = r.plan;
   U.changes = r.changes || [];
   U.flash = {};
@@ -61,6 +63,7 @@ function applyResult(r) {
     if (c.anchor === 's6') U.flash.meet = 1;
   }
   render();
+  if (U.actionReview) document.querySelector('.action-review')?.scrollIntoView({block:'center'});
 }
 
 // ---------------------------------------------------------------- шапка
@@ -154,7 +157,7 @@ function tasksHTML() {
     + '<div class="addtask"><input id="taskIn" type="text" aria-label="Своя задача" placeholder="Своя задача, например: переезд на новую систему"><button class="btn ghost" data-addtask="1" type="button">Добавить</button></div>';
 }
 function fileRow(f, i) {
-  if (f.readable === false) return `<div class="file bad"><span class="fi">!</span><span class="fn"><b>${esc(f.name)}</b><small>${esc(f.reason || 'Не удалось прочитать файл')}. Остальные документы ждать не будут.</small></span><button class="x" data-rmfile="${i}" aria-label="Убрать файл">×</button></div>`;
+  if (f.readable === false) return `<div class="file bad"><span class="fi">!</span><span class="fn"><b>${esc(f.name)}</b><small>${esc(f.reason || 'Не удалось прочитать файл')}. Этот файл не войдёт в анализ. Остальные читаемые материалы будут учтены.</small></span><button class="x" data-rmfile="${i}" aria-label="Убрать файл">×</button></div>`;
   return `<div class="file"><span class="fi">${/360/.test(f.name) ? '360' : 'DOC'}</span><span class="fn"><b>${esc(f.label || f.name)}</b><small>Тип документа и о ком он, определим при сборке</small></span><button class="x" data-rmfile="${i}" aria-label="Убрать файл">×</button></div>`;
 }
 const okFiles = () => U.files.filter(f => f.readable !== false);
@@ -236,7 +239,7 @@ function qBody(k) {
     h += '<p class="qhint">В материалах нет оценки коллег, поэтому сильные стороны отмечаешь ты. План будет на них опираться. В документе будет подпись, что это твои слова.</p>';
     if (cands.length) h += '<div class="plist">' + cands.map(c => { const on = p.selected.includes(c.id); return `<button class="popt${on ? ' on' : ''}" data-str="${esc(c.id)}" aria-pressed="${on}"><span class="pbox">${on ? '✓' : ''}</span><span class="pt"><b>${esc(c.topic)}</b><small>${esc(c.summary)}</small></span></button>`; }).join('') + '</div>';
     else h += '<p class="qhint">В документах подходящих примеров не нашлось. Впиши своими словами.</p>';
-    if (p.own.length) h += '<ul class="vlist">' + p.own.map((t, i) => `<li>${esc(t)} <button class="link" data-rmstr="${i}">убрать</button></li>`).join('') + '</ul>';
+    if (p.own.length) h += '<div class="plist">' + p.own.map((t, i) => `<div class="popt on"><span class="pbox">✓</span><span class="pt"><b>${esc(t)}</b><small>Названо тобой</small><button class="link" data-rmstr="${i}">Убрать</button></span></div>`).join('') + '</div>';
     if (p.own.length < 3) h += '<div class="addtask"><input id="strIn" type="text" aria-label="Своя сильная сторона" placeholder="Своё, например: быстро разбираюсь в новых данных"><button class="btn ghost" data-addstr="1" type="button">Добавить</button></div>';
     return h + okBtn(k);
   }
@@ -315,7 +318,7 @@ function renderDoc() {
   $('#fdoc').innerHTML = '';
   // Каждая часть рисуется отдельно: сбой в одной не оставляет экран пустым и показывает причину
   const part = (name, fn) => { try { return fn(); } catch (e) { console.error(name, e); return `<div class="bdiag" open><p><b>Не удалось отрисовать: ${esc(name)}.</b> Пришли этот текст: ${esc(e?.message)} ${esc(String(e?.stack || '').split('\n').slice(1, 3).join(' '))}</p></div>`; } };
-  $('#paper').innerHTML = part('полоса состояния', bandHTML) + part('диагностика сборки', buildDiagHTML) + part('план', () => planHTML(U.plan, { mode: 'draft', flash: U.flash, wmOpen: U.wmOpen }));
+  $('#paper').innerHTML = part('полоса состояния', bandHTML) + part('диагностика сборки', buildDiagHTML) + actionReviewHTML(U.actionReview) + part('план', () => planHTML(U.plan, { mode: 'draft', flash: U.flash, wmOpen: U.wmOpen, actionDraft: U.actionDraft }));
   setTimeout(() => { U.flash = {}; }, 60);
 }
 
@@ -386,7 +389,7 @@ function clickAction(el) {
 }
 function recordClick(e) {
   const el = e.target.closest?.('button,a,[data-go],input[type=checkbox],input[type=radio],label,.chip,[role=button]');
-  if (!el || el.closest('#fbText')) return;
+  if (!el || el.closest('#fbText,.practice-controls')) return;
   const item = { t: new Date().toISOString(), screen: screenName(), action: clickAction(el), label: clickLabel(el) };
   if (el.matches('input[type=checkbox],input[type=radio]')) item.value = el.checked ? 'отмечено' : 'снято';
   clickBuf.push(item);
@@ -396,6 +399,7 @@ function recordClick(e) {
 function recordInput(e) {
   const el = e.target;
   if (!el.matches?.('input[type=text],input:not([type]),textarea,select') || el.id === 'fbText') return;
+  if (el.closest('.practice-controls')) return;
   const v = String(el.value || '').trim();
   if (!v) return;
   clickBuf.push({ t: new Date().toISOString(), screen: screenName(), action: `ввод ${el.id || el.name || el.tagName.toLowerCase()}`, label: (el.closest('.field2,.q,label')?.querySelector('label')?.textContent || el.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 120), value: v.slice(0, 300) });
@@ -652,13 +656,28 @@ document.addEventListener('click', async e => {
   if (!el) return;
   const d = el.dataset;
   try {
+    if (d.estimateSave) {
+      const [hid,index] = d.estimateSave.split(':');
+      const minutes = Number(document.querySelector(`[data-estimate="${d.estimateSave}"]`).value);
+      applyResult(await api.ops(U.planId, [{ op: 'estimate_step', hypothesis_id: hid, index: +index, minutes }], 'Оценка времени')); return;
+    }
+    if (d.meetingSave) {
+      const root = document.querySelector(U.screen === 'work' ? '#paper' : '#fdoc');
+      applyResult(await api.ops(U.planId, [{ op: 'record_meeting', date: root.querySelector('[data-meeting-date]').value, status: root.querySelector('[data-meeting-status]').value, shared_summary: root.querySelector('[data-meeting-summary]').value }], 'Встреча с руководителем')); toast('Встреча сохранена'); return;
+    }
+    if (d.hrDownload) {
+      const url = URL.createObjectURL(new Blob([hrStatusHTML(U.plan)], { type: 'text/html;charset=utf-8' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'IPR_HR_status.html'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); return;
+    }
     if (d.practiceSave) {
       const [hid,index] = d.practiceSave.split(':');
       const root = document.querySelector(U.screen === 'work' ? '#paper' : '#fdoc');
       const done = root.querySelector(`[data-practice-done="${d.practiceSave}"]`).checked;
-      const note = root.querySelector(`[data-practice-note="${d.practiceSave}"]`).value;
+      const note = root.querySelector(`[data-practice-note="${d.practiceSave}"]`)?.value || "";
+      const answers = Object.fromEntries(["happened","worked","change"].map(f => [f, root.querySelector(`[data-practice-${f}="${d.practiceSave}"]`).value]));
+      const review_done = root.querySelector(`[data-practice-reviewed="${d.practiceSave}"]`).checked;
       const review_date = root.querySelector(`[data-practice-date="${d.practiceSave}"]`).value;
-      applyResult(await api.ops(U.planId, [{ op: 'record_practice', hypothesis_id: hid, index: +index, done, note, review_date }], 'Проба и разбор результата')); toast('Результат сохранён'); return;
+      applyResult(await api.ops(U.planId, [{ op: 'record_practice', hypothesis_id: hid, index: +index, done, note, review_date, review_done, ...answers }], 'Проба и разбор результата')); toast('Результат сохранён'); return;
     }
     if (d.ownFocus) {
       const text = ($('#ownFocus')?.value || '').trim();
@@ -669,8 +688,23 @@ document.addEventListener('click', async e => {
       finally { U.busy = false; renderSide(); }
       return;
     }
-    if (d.bookRemove) { const [hid, index] = d.bookRemove.split(':'); applyResult(await api.ops(U.planId, [{ op: 'remove_book', hypothesis_id: hid, index: +index }], 'Книга прочитана или не подходит')); return; }
-    if (d.bookAdd) { const book_id = document.querySelector(`[data-book-select="${d.bookAdd}"]`)?.value; if (book_id) applyResult(await api.ops(U.planId, [{ op: 'add_book', hypothesis_id: d.bookAdd, book_id }], 'Книга из каталога')); return; }
+    if (d.reviewDismiss) { U.actionReview = null; renderDoc(); return; }
+    if (d.reviewZone) {
+      U.actionDraft = [...document.querySelectorAll('[data-review-action]')].map(el => el.value.trim()).filter(Boolean).join('\n');
+      U.actionReview = null; U.open = 'prio'; U.screen = 'work'; render();
+      document.querySelector('[data-q="prio"]')?.scrollIntoView({block:'center'});
+      toast('Выбери зону. Текст предложения появится в поле своего действия; добавь его после выбора.'); return;
+    }
+    if (d.reviewRetry) {
+      if (U.busy) return;
+      const ops = structuredClone(U.actionReview.ops);
+      for (const input of document.querySelectorAll('[data-review-action]')) ops[Number(input.dataset.reviewAction)].text = input.value.trim();
+      await change(ops, 'уточнение действия'); return;
+    }
+    if (d.bookRead) { const [hid,index] = d.bookRead.split(':'); await change([{op:'read_book',hypothesis_id:hid,index:+index}], 'Книга уже прочитана'); return; }
+    if (d.bookPractice) { await change([{op:'practice_books',hypothesis_id:d.bookPractice}], 'Переход к практике'); document.querySelector('#s3')?.scrollIntoView({block:'start'}); return; }
+    if (d.bookRemove) { const [hid, index] = d.bookRemove.split(':'); applyResult(await api.ops(U.planId, [{ op: 'remove_book', hypothesis_id: hid, index: +index }], 'Книга убрана')); return; }
+    if (d.bookAdd) { const book_id = document.querySelector(`[data-book-select="${d.bookAdd}"]`)?.value; if (book_id) applyResult(await api.ops(U.planId, [{ op: 'add_book', hypothesis_id: d.bookAdd, book_id }], 'Другой вариант из каталога')); return; }
     if (d.editClarifications) { U.screen = 'clarify'; render(); return; }
     if (d.retryBuild) {
       if (U.busy) return;
@@ -762,7 +796,7 @@ document.addEventListener('click', async e => {
     if (d.wmclose) { U.wmOpen = null; renderDoc(); return; }
     if (d.wto) { const [key, when] = d.wto.split('|'); const [hid, idx] = key.split(':'); U.wmOpen = null; await change([{ op: 'move_step', hypothesis_id: hid, index: +idx, when }], 'перенос шага'); return; }
     if (d.wrm) { const [hid, idx] = d.wrm.split(':'); await change([{ op: 'remove_step', hypothesis_id: hid, index: +idx }], 'удаление шага'); return; }
-    if (d.ownadd) { const inp = document.querySelector(`[data-ownin="${d.ownadd}"]`); const text = inp.value.trim(); if (text.length < 5) { toast('Опиши действие подробнее'); return; } await change([{ op: 'add_step', hypothesis_id: d.ownadd, text: cap(text), when: monthIn(text) }], 'своё действие'); return; }
+    if (d.ownadd) { const inp = document.querySelector(`[data-ownin="${d.ownadd}"]`); const text = inp.value.trim(); if (text.length < 5) { toast('Опиши действие подробнее'); return; } const result = await change([{ op: 'add_step', hypothesis_id: d.ownadd, text: cap(text), when: monthIn(text) }], 'своё действие'); if (result && !result.action_review) { U.actionDraft = ''; const current = document.querySelector(`[data-ownin="${d.ownadd}"]`); if (current) current.value = ''; } return; }
     if (d.defer) { await change([{ op: 'defer_direction', hypothesis_id: d.defer }], 'перенос направления'); return; }
     if (d.compact) { await change([{ op: 'set_compact', value: !U.plan.compact }], U.plan.compact ? 'полный документ' : 'короткий документ'); return; }
     if (d.askdir) { const t = dir(U.plan, d.askdir)?.title; U.tab = 'tutor'; renderSide(); $('#ta').value = `В направлении «${t}» `; $('#ta').focus(); return; }
@@ -851,3 +885,4 @@ document.addEventListener('click', e => {
   const target = document.querySelector(`${U.screen === 'work' ? '#paper' : '#fdoc'} ${id}`);
   if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 });
+

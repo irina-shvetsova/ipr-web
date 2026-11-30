@@ -25,3 +25,4 @@ export function clarificationHTML(plan, answers = {}, busy = false) {
     <button class="btn" data-clarify-submit="1" ${busy ? 'disabled' : ''}>${busy ? 'Сохраняю ответы…' : retry ? 'Собрать план с уточнениями' : 'Собрать план по ответам'}</button>
     <button class="btn ghost" data-clarify-save="1" ${busy ? 'disabled' : ''}>Сохранить ответы</button></div>`;
 }
+
