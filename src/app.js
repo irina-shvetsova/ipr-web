@@ -1,7 +1,7 @@
 import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=feedback-20261118';
 // Экраны ИПР·AI: вход, материалы, сборка, уточнение, готовый план, вид руководителя.
-import { HttpApi, DemoApi } from './api.js?v=answers-edit-20261130';
-import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=answers-edit-20261130';
+import { HttpApi, DemoApi } from './api.js?v=blocks-fix-20261130';
+import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=blocks-fix-20261130';
 
 const $ = s => document.querySelector(s);
 const cfg = window.IPR_CONFIG || {};
@@ -712,6 +712,13 @@ document.addEventListener('click', async e => {
       const ops = structuredClone(U.actionReview.ops);
       for (const input of document.querySelectorAll('[data-review-action]')) ops[Number(input.dataset.reviewAction)].text = input.value.trim();
       await change(ops, 'уточнение действия'); return;
+    }
+    if (d.reflectionSave) {
+      const text = document.querySelector('[data-reflection-text]').value;
+      const items = text.split('\n').map(t => t.trim()).filter(Boolean);
+      if (!items.length || items.length > 8 || items.some(t => t.length > 300)) { toast('Укажи от 1 до 8 вопросов, каждый до 300 символов.'); return; }
+      const r = await change([{op:'set_list',hypothesis_id:d.reflectionSave,field:'reflection',items}], 'вопросы саморефлексии');
+      if (r) toast('Вопросы сохранены'); return;
     }
     if (d.bookRead) { const [hid,index] = d.bookRead.split(':'); await change([{op:'read_book',hypothesis_id:hid,index:+index}], 'Книга уже прочитана'); return; }
     if (d.bookPractice) { await change([{op:'practice_books',hypothesis_id:d.bookPractice}], 'Переход к практике'); document.querySelector('#s3')?.scrollIntoView({block:'start'}); return; }

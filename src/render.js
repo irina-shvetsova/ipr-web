@@ -1,4 +1,4 @@
-import { BOOK_CATALOG } from './books.js?v=answers-edit-20261130';
+import { BOOK_CATALOG } from './books.js?v=blocks-fix-20261130';
 // Рендер плана из PlanState. Только отображение: всё, что считается, приходит из шлюза.
 
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -227,7 +227,7 @@ export function planHTML(s, o = {}) {
   x += `<p class="sub">${esc(s.profile.role)} · период: год, шаги расписаны на ${esc(listRu(s.quarter.months.map(low)))}</p>`;
   x += `<p class="sub">Собран из: ${esc(listRu([...new Set(readable.map(m => low(TYPE_LABEL[m.type] || 'документ')))]) || 'рассказа о работе')}</p><div class="conf">Конфиденциальный документ</div>`;
   x += mainHTML(s, o);
-  if (draft) x += '<div class="toc"><a href="#s1"><span>01</span>Контекст</a><a href="#s2"><span>02</span>Зоны роста</a><a href="#s3"><span>03</span>Направления</a><a href="#s4"><span>04</span>Обучение</a><a href="#s5"><span>05</span>Точки контроля</a><a href="#s6"><span>06</span>Согласование</a></div>';
+  if (draft) x += '<div class="toc"><a href="#s1"><span>01</span>Контекст</a><a href="#s2"><span>02</span>Зоны роста</a><a href="#s3"><span>03</span>Направления</a><a href="#s4"><span>04</span>Обучение</a><a href="#s5"><span>05</span>Точки контроля</a></div>';
   x += `<details class="about det"${draft ? '' : ' open'}><summary>О плане и как его читать</summary>`
     + '<p>Этот документ подготовлен искусственным интеллектом с опорой на экспертизу и базу знаний ЭКОПСИ. Относись к нему как к источнику идей: оставь то, что откликается, и доработай под себя. Последнее слово за тобой и твоим руководителем.</p>'
     + '<p>План принадлежит тебе: его задача поддержать твою работу, а не оценить тебя. Развитие идёт неровно, откаты нормальны.</p></details>';
@@ -268,34 +268,28 @@ export function planHTML(s, o = {}) {
     const current = d.books || [], hid = esc(d.hypothesis_id);
     const available = BOOK_CATALOG.filter(b => (st.available || []).includes(b.id));
     let html = `<div class="book-group"><p><b>${esc(d.skill_label || d.title)}</b></p><ul>${current.map((b,i) => `<li>${esc(b.t)}. ${esc(b.d)}${editing ? ` <button class="link" data-book-read="${hid}:${i}">Уже читал — предложить другой</button> <button class="link" data-book-remove="${hid}:${i}">Убрать</button>` : ''}</li>`).join('')}</ul>`;
-    if (st.practice) html += '<p>Переходим к практике. Выбери рабочий шаг в разделе 03 и проверь, что из прочитанного помогает в деле.</p>';
+    if (st.no_matches) html += '<p>В каталоге пока нет подходящей книги для этой зоны. Можно продолжать рабочие действия из раздела 03.</p>';
+    else if (st.practice) html += '<p>Переходим к практике. Выбери рабочий шаг в разделе 03 и проверь, что из прочитанного помогает в деле.</p>';
     else if (!current.length && st.exhausted) html += `<p>${st.offered >= 3 ? 'Мы уже предложили три варианта.' : 'Подборка книг для этой зоны завершена.'} Следующий шаг — применить знакомые идеи в работе. Давай выберем небольшую практику и разберём результат.</p>`;
-    if (editing && !st.practice) {
+    if (editing && !st.practice && !st.no_matches) {
       html += `<div class="book-controls"><p class="later">До трёх вариантов для выбранной зоны. Уже прочитанное больше не предлагаем.</p>`;
       if (!st.exhausted && available.length) html += `<label>Другой подходящий вариант<select data-book-select="${hid}">${available.map(b => `<option value="${esc(b.id)}">${esc(b.t)}</option>`).join('')}</select></label><button class="btn ghost" data-book-add="${hid}">Выбрать вместо текущего</button>`;
-      html += `<button class="btn ghost" data-book-practice="${hid}">Перейти к практике</button></div>`;
+      if (!current.length && st.exhausted && st.offered > 0) html += `<button class="btn ghost" data-book-practice="${hid}">Открыть рабочие действия</button>`;
+      html += '</div>';
     }
     return html + '</div>';
   }).join('');
-  x += '<h4>Форматы внутреннего обучения</h4><ul><li>Регулярные разборы рабочих случаев с руководителем</li><li>Разговоры с коллегами, у которых этот навык сильный</li></ul><p class="later" style="font-size:13px">На встрече выбери с руководителем подходящие программы и наставников в компании. Вопрос для обсуждения — в разделе 6.</p>';
+  x += '<h4>Форматы внутреннего обучения</h4><ul><li>Регулярные разборы рабочих случаев с руководителем</li><li>Разговоры с коллегами, у которых этот навык сильный</li></ul><p class="later" style="font-size:13px">На встрече выбери с руководителем подходящие программы и наставников в компании. </p>';
   // 5. Точки контроля
-  const refl = main?.reflection?.length ? main.reflection : ['Что изменилось в этом навыке за квартал?', 'Приведи пример, когда новый подход сработал.', 'Вспомни ситуацию, когда вернулась старая привычка. Что помогло?', 'Что будешь делать иначе в следующем году?'];
-  x += '<h2 id="s5"><span class="sn">05</span>Точки контроля: вопросы для саморефлексии</h2><p class="later">Раз в квартал отвечай на эти вопросы. Они постепенно становятся конкретнее.</p><ul>'
-    + refl.slice(0, 4).map((q, i) => `<li><b>${QUARTERS[i]}.</b> ${esc(q)}</li>`).join('') + '</ul>';
+  const refl = s.reflection?.length ? s.reflection : main?.reflection?.length ? main.reflection : ['Что изменилось в этом навыке за квартал?', 'Приведи пример, когда новый подход сработал.', 'Вспомни ситуацию, когда вернулась старая привычка. Что помогло?', 'Что будешь делать иначе в следующем году?'];
+  x += '<h2 id="s5"><span class="sn">05</span>Точки контроля: вопросы для саморефлексии</h2><p class="later">Используй эти вопросы после рабочей пробы и на ближайшей сверке.</p><ul>'
+    + refl.map(q => `<li>${esc(q)}</li>`).join('') + '</ul>';
+  if (!o.manager && !o.export && main) x += `<details class="reflection-editor"><summary>Изменить вопросы</summary><label>По одному вопросу на строку<textarea data-reflection-text rows="6">${esc(refl.join('\n'))}</textarea></label><button class="btn ghost" data-reflection-save="${esc(main.hypothesis_id)}">Сохранить вопросы</button></details>`;
   if (!o.manager && !o.export && s.methodology_version >= 2) {
     const reviews = P.flatMap(id => (dir(s,id).steps || []).filter(st => !st.removed && st.practice?.review_date).map(st => `<li>${esc(st.practice.review_date)} — ${esc(st.text)}: ${st.practice.review_done ? 'сверка проведена' : 'сверка запланирована'}</li>`));
     x += `<div class="private-review"><h4>Твои ближайшие сверки</h4>${reviews.length ? '<ul>' + reviews.join('') + '</ul>' : '<p>Дату сверки можно указать под каждым шагом.</p>'}</div>`;
   }
-  // 6. Согласование
-  const Q = s.meeting_questions || [];
-  x += '<h2 id="s6"><span class="sn">06</span>Согласование</h2><p>План предстоит обсудить с руководителем. После согласования он станет рабочим документом на год.</p>';
-  x += `<div class="${fl(o.flash, 'meet', 'meetbox')}"><h4>Что обсудить на встрече</h4><ol>${Q.map(q => `<li>${esc(q.text)}<small>${esc(q.why === 'Тьютор не знает, какие возможности есть в компании, и не предлагает их сам.' ? 'Выберите доступные в компании программы, наставников и практики для этой цели.' : q.why)}</small></li>`).join('')}</ol></div>`;
-  const meeting = s.meeting || { status: 'not_scheduled', date: '', shared_summary: '' };
-  const statuses = { not_scheduled: 'Не назначена', scheduled: 'Назначена', completed: 'Проведена' };
-  x += `<p><b>Встреча:</b> ${esc(statuses[meeting.status] || statuses.not_scheduled)}${meeting.date ? ' · ' + esc(meeting.date) : ''}</p>`;
-  if (meeting.shared_summary) x += `<h4>Сводка для встречи, открытая руководителю</h4><div class="shared-summary">${esc(meeting.shared_summary).replace(/\n/g,'<br>')}</div>`;
-  if (!o.manager && !o.export && s.methodology_version >= 2) x += `<div class="meeting-controls"><label>Дата встречи<input type="date" data-meeting-date value="${esc(meeting.date)}"></label><label>Статус<select data-meeting-status>${Object.entries(statuses).map(([v,l]) => `<option value="${v}"${meeting.status === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label><label>Что из разбора ты хочешь обсудить с руководителем?<textarea data-meeting-summary maxlength="2000">${esc(meeting.shared_summary)}</textarea></label><small>Эта сводка будет видна руководителю в отправленной версии. Личные ответы под шагами автоматически сюда не копируются.</small><button class="btn ghost" data-meeting-save="1">Сохранить встречу и сводку</button><button class="btn ghost" data-hr-download="1">Скачать статус для HR</button><small>HR получит только имя, наличие плана, дату и статус встречи. Сначала сохрани изменения.</small></div>`;
-  x += '<div class="sign export-only"><div>Сотрудник / подпись, дата:</div><div>Руководитель / подпись, дата:</div><div>HR-партнёр / подпись, дата:</div></div></div>';
+  x += '</div>';
   return x;
 }
 
