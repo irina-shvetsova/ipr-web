@@ -45,6 +45,7 @@ export class HttpApi {
   job(jobId) { return this.req('GET', `/jobs/${jobId}`); }
   saveClarifications(planId, version, answers) { return this.req('PUT', `/plans/${planId}/clarifications`, { version, answers }); }
   submitClarifications(planId, version, answers) { return this.req('POST', `/plans/${planId}/clarifications`, { version, answers }); }
+  replaceTasks(planId, version, tasks) { return this.req('PUT', `/plans/${planId}/tasks`, { version, tasks }); }
   retryDirections(planId) { return this.req('POST', `/plans/${planId}/retry-directions`); }
   getPlan(planId, view) { return this.req('GET', `/plans/${planId}${view ? `?view=${view}` : ''}`); }
   ops(planId, ops, label) { return this.req('POST', `/plans/${planId}/ops`, { ops, label }); }
@@ -114,6 +115,7 @@ export class DemoApi {
     this.commit(next, label || 'правка');
     return { plan: this.state, changes, note };
   }
+  async replaceTasks() { throw new Error('Редактирование задач доступно в рабочем сервисе. Демоверсия показывает заранее подготовленный план.'); }
   async tutor(planId, message) {
     if (/короче|сократи/i.test(message)) { const r = await this.ops(planId, [{ op: 'set_compact', value: true }], 'короче'); return { ...r, reply: 'Сделал документ короче: подробности свёрнуты.' }; }
     if (/подробн|полност/i.test(message)) { const r = await this.ops(planId, [{ op: 'set_compact', value: false }], 'подробнее'); return { ...r, reply: 'Вернул полный документ.' }; }

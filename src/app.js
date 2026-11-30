@@ -1,7 +1,7 @@
 import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=feedback-20261118';
 // Экраны ИПР·AI: вход, материалы, сборка, уточнение, готовый план, вид руководителя.
-import { HttpApi, DemoApi } from './api.js?v=startup-20261118';
-import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=books-actions-20261126';
+import { HttpApi, DemoApi } from './api.js?v=answers-edit-20261130';
+import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=answers-edit-20261130';
 
 const $ = s => document.querySelector(s);
 const cfg = window.IPR_CONFIG || {};
@@ -73,7 +73,8 @@ function renderTop() {
   const items = ['Материалы', 'Уточнение', 'Готово к встрече'];
   $('#stepper').innerHTML = U.managerOnly ? '' : items.map((it, i) => `${i ? '<span class="ln"></span>' : ''}<i class="${i < st ? 'done' : i === st ? 'on' : ''}"${(i === 1 && U.screen === 'final') || (i === 2 && U.screen === 'work' && allDone()) ? ` data-go="${i === 1 ? 'work' : 'final'}" style="cursor:pointer"` : ''}><b>0${i + 1}</b><span class="lbl">${it}</span></i>`).join('');
   $('#who').textContent = U.plan && (U.screen === 'work' || U.screen === 'final') ? `${U.plan.profile.name} · ${low(U.plan.profile.role)}` : '';
-  $('.proto').textContent = api.demo ? 'демо' : 'бета';
+  $('.proto').textContent = api.demo ? 'демо' : '';
+  $('.proto').hidden = !api.demo;
 }
 
 // ---------------------------------------------------------------- старт и вход
@@ -91,10 +92,10 @@ function startHTML() {
   $('#scard').className = 'scard';
   if (!api.session) {
     if (U.auth?.mode === 'guest') {
-      return '<div class="sblock"><h3>Вход для пилота</h3><p class="sh2">Введи код доступа, который тебе дали. Почта не нужна.</p><div class="field2"><label for="code">Код доступа</label><input id="code" type="text" autocomplete="off"></div><button class="btn wide" data-guest="1">Войти</button><p class="hintline">Планы сохраняются в этом браузере. В другом браузере или в режиме инкогнито их видно не будет.</p></div>';
+      return '<div class="sblock"><h3>Вход в ИПР</h3><p class="sh2">Введи код доступа, который тебе дали. Почта не нужна.</p><div class="field2"><label for="code">Код доступа</label><input id="code" type="text" autocomplete="off"></div><button class="btn wide" data-guest="1">Войти</button><p class="hintline">Планы сохраняются в этом браузере. В другом браузере или в режиме инкогнито их видно не будет.</p></div>';
     }
     if (U.loginSent) {
-      if (U.loginSent.manual) return `<div class="sblock"><h3>Вход для пилота</h3><p class="sh2">Почта пока не подключена, поэтому ссылка для входа показана здесь. Она действует 20 минут.</p><p><a class="btn" href="${esc(U.loginSent.dev_link)}">Войти как ${esc(U.loginSent.email)}</a></p><button class="link" data-relogin="1">Другой адрес</button></div>`;
+      if (U.loginSent.manual) return `<div class="sblock"><h3>Вход в ИПР</h3><p class="sh2">Перейди по ссылке, чтобы открыть свой план. Ссылка действует 20 минут.</p><p><a class="btn" href="${esc(U.loginSent.dev_link)}">Войти как ${esc(U.loginSent.email)}</a></p><button class="link" data-relogin="1">Другой адрес</button></div>`;
       return `<div class="sblock"><h3>Проверь почту</h3><p class="sh2">Ссылка для входа отправлена на ${esc(U.loginSent.email)}. Она действует 20 минут.</p>${U.loginSent.dev_link ? `<p><a class="btn" href="${esc(U.loginSent.dev_link)}">Войти (ссылка для разработки)</a></p>` : ''}<button class="link" data-relogin="1">Другой адрес</button></div>`;
     }
     return '<div class="sblock"><h3>Вход по ссылке на почту</h3><p class="sh2">Пароль не нужен: пришлём ссылку для входа.</p><div class="field2"><label for="email">Рабочая почта</label><input id="email" type="email" autocomplete="email" placeholder="name@company.ru"></div><button class="btn wide" data-login="1">Получить ссылку</button></div>';
@@ -182,6 +183,7 @@ function refreshBasis() {
 const pend = k => (U.pend[k] !== undefined ? U.pend[k] : current(k));
 function current(k) {
   const a = U.plan.answers;
+  if (k === 'tasks') return U.plan.tasks.map(t => t.title).join('\n');
   if (k === 'time') return a.time;
   if (k === 'goal') return { ...a.goal };
   if (k === 'prio') return a.prio?.touched ? [...a.prio.selected] : [...U.plan.selected];
@@ -199,10 +201,8 @@ function qSummary(k) {
   return '';
 }
 function okBtn(k, dis) {
-  const done = confirmed().includes(k);
-  const last = !done && questions().filter(q => !confirmed().includes(q)).length === 1;
-  const lbl = done ? 'Готово' : last ? 'Да, так. План готов' : 'Да, так';
-  return `<div class="qact"><button class="btn" data-next="${k}"${dis ? ' disabled' : ''}>${lbl}</button><small class="qnote">${U.pend[k] !== undefined ? 'Есть изменения. ' : ''}План перестроится после «${lbl}».</small></div>`;
+  const lbl = k === 'tasks' && pend('tasks') !== current('tasks') ? 'Сохранить задачи и обновить план' : 'Сохранить ответ';
+  return `<div class="qact"><button class="btn" data-next="${k}"${dis ? ' disabled' : ''}>${lbl}</button><small class="qnote">Можно изменить предложенный ответ перед сохранением.</small></div>`;
 }
 function qBody(k) {
   let h = '';
@@ -215,10 +215,9 @@ function qBody(k) {
     return h + okBtn(k);
   }
   if (k === 'tasks') {
-    if (!U.plan.tasks.length) return '<p class="qhint">Задачи квартала не указаны. Можно продолжить с рабочей ситуацией из уточняющих ответов; конкретную задачу для практики согласуйте перед началом.</p>' + okBtn(k);
-    h += '<p class="qhint">Задачи с первого экрана. От них зависят объяснения и то, с чего начать. Чтобы поменять задачи, пересобери план с первого экрана.</p>';
-    h += '<ul class="vlist">' + U.plan.tasks.map(t => `<li>${esc(t.title)}</li>`).join('') + '</ul>';
-    return h + okBtn(k, !U.plan.tasks.length);
+    h += '<p class="qhint">' + (U.plan.tasks.length ? 'Проверь задачи квартала.' : 'Задачи квартала не указаны.') + ' Можно исправить, добавить или удалить задачи: по одной на строку. Изменения пересоберут план с сохранёнными материалами и ответами. Затем нужно будет заново выбрать фокус развития.</p>';
+    h += `<div class="goalbox"><textarea id="tasksText" rows="5" aria-label="Задачи квартала" placeholder="Одна задача на строку">${esc(pend('tasks'))}</textarea></div>`;
+    return h + okBtn(k);
   }
   if (k === 'time') {
     const tv = pend('time');
@@ -253,7 +252,7 @@ function qBody(k) {
       return `<button class="popt${on ? ' on' : ''}" data-prio="${r.hypothesis_id}" aria-pressed="${on}"${!on && P.length >= 3 ? ' disabled' : ''}><span class="pbox">${on ? num : ''}</span><span class="pt"><b>${esc(hyp(U.plan, r.hypothesis_id)?.topic)}${U.plan.selected.includes(r.hypothesis_id) && !U.plan.answers.prio?.touched ? '<span class="rec">Советуем</span>' : ''}</b><small>${esc(cap(r.reasons.join('; ')))}.</small></span></button>`;
     }).join('') + '</div>';
     if (P.length > n) h += `<div class="warnline"><b>Плотно</b> для выбранного времени. Можно оставить: тогда к встрече добавим вопрос о времени.</div>`;
-    if (U.plan.methodology_version >= 1) h += '<p class="qhint">Можно изменить выбор или предложить свой фокус. Свой фокус будет отмечен как твой запрос, а не вывод отчёта.</p><textarea id="ownFocus" rows="3" placeholder="Какую рабочую ситуацию хочешь изменить и что хочешь научиться делать иначе?"></textarea><button class="btn ghost" data-own-focus="1">Выбрать свой фокус</button>';
+    if (U.plan.methodology_version >= 1) h += '<p class="qhint">Можно изменить выбор или предложить свой фокус. Свой фокус сохраним с пометкой «Выбран тобой».</p><textarea id="ownFocus" rows="3" placeholder="Какую рабочую ситуацию хочешь изменить и что хочешь научиться делать иначе?"></textarea><button class="btn ghost" data-own-focus="1">Выбрать свой фокус</button>';
     return h + okBtn(k, !P.length);
   }
   return h;
@@ -262,11 +261,11 @@ function askHTML() {
   let h = '';
   const left = questions().filter(q => !confirmed().includes(q)).length;
   if (!left) h += '<div class="ready"><b>Всё уточнено</b><span>Документ готов. Открой его, проверь целиком и скачай для встречи.</span><div class="readybtn"><button class="btn wide" data-go="final">Открыть готовый план</button></div></div>';
-  else h += `<div class="intro"><div class="svc">Шаг 02 · уточнение<button class="matbtn" data-hist="1">История</button></div><h2>Осталось ${left} ${plural(left, 'вопрос', 'вопроса', 'вопросов')}</h2><p>Черновик уже собран. Ответы подставлены: проверь и подтверди, после этого план перестроится. Если объяснение в документе не про тебя, отметь это кнопкой «Не про меня».</p></div>`;
+  else h += `<div class="intro"><div class="svc">Шаг 02 · уточнение<button class="matbtn" data-hist="1">История</button></div><h2>Осталось ${left} ${plural(left, 'вопрос', 'вопроса', 'вопросов')}</h2><p>Черновик уже собран. Предложенные ответы можно изменить. Открой вопрос, исправь ответ или выбери другой вариант и нажми «Сохранить ответ». Если объяснение в документе не про тебя, отметь это кнопкой «Не про меня».</p></div>`;
   questions().forEach((k, i) => {
     const done = confirmed().includes(k);
     const open = U.open === k;
-    h += `<div class="q${open ? ' open' : ''}${done ? ' done' : ''}"><button class="qh" data-q="${k}" aria-expanded="${open}"><span class="qn">${done && !open ? '✓' : '0' + (i + 1)}</span><span class="qt"><b>${QT[k]}</b>${open ? '' : `<small>${esc(qSummary(k))}${U.pend[k] !== undefined ? ' · не подтверждено' : ''}</small>`}</span>${open ? '' : `<span class="qe">${done ? 'Изменить' : 'Ответить'}</span>`}</button>`;
+    h += `<div class="q${open ? ' open' : ''}${done ? ' done' : ''}"><button class="qh" data-q="${k}" aria-expanded="${open}"><span class="qn">${done && !open ? '✓' : '0' + (i + 1)}</span><span class="qt"><b>${QT[k]}</b>${open ? '' : `<small>${esc(qSummary(k))}${U.pend[k] !== undefined ? ' · не подтверждено' : ''}</small>`}</span>${open ? '' : `<span class="qe">${done ? 'Изменить' : 'Проверить'}</span>`}</button>`;
     if (open) h += `<div class="qb">${qBody(k)}</div>`;
     h += '</div>';
   });
@@ -290,6 +289,7 @@ function renderSide() {
     : tutorFoot();
   if (U.tab === 'tutor') { const m = $('#sbody'); m.scrollTop = m.scrollHeight; bindTutor(); }
   const rc = $('#prevRc'); if (rc) rc.addEventListener('change', () => { const p = pend('prev'); U.pend.prev = { ...p, rc: rc.checked }; renderSide(); });
+  const tt = $('#tasksText'); if (tt) tt.addEventListener('input', () => { U.pend.tasks = tt.value; const b = document.querySelector('[data-next="tasks"]'); if (b) b.textContent = tt.value !== current('tasks') ? 'Сохранить задачи и обновить план' : 'Сохранить ответ'; });
   const gt = $('#goalText'); if (gt) gt.addEventListener('input', () => { U.pend.goal = { ...pend('goal'), text: gt.value }; const b = document.querySelector('[data-next="goal"]'); if (b) b.disabled = !gt.value.trim(); });
   const gh = $('#goalHide'); if (gh) gh.addEventListener('change', () => { U.pend.goal = { ...pend('goal'), hidden: gh.checked }; });
 }
@@ -542,6 +542,17 @@ async function openPlan(planId, resume = true) {
   render();
 }
 async function confirmQ(k) {
+  if (U.busy) return;
+  if (k === 'tasks' && pend('tasks') !== current('tasks')) {
+    U.busy = true;
+    try {
+      const r = await api.replaceTasks(U.planId, U.plan.version, pend('tasks').split('\n').map(t => t.trim()).filter(Boolean));
+      delete U.pend.tasks;
+      U.plan = r.plan; U.screen = 'build'; U.job = null; render();
+      await poll(r.job_id);
+    } catch (e) { fail(e); } finally { U.busy = false; }
+    return;
+  }
   const ops = [];
   if (k === 'time') ops.push({ op: 'set_answer', key: 'time', value: pend('time') });
   if (k === 'goal') ops.push({ op: 'set_answer', key: 'goal', value: pend('goal') });
@@ -550,8 +561,9 @@ async function confirmQ(k) {
   if (k === 'tasks') ops.push({ op: 'set_answer', key: 'tasks_confirmed', value: true });
   if (k === 'prev') { const p = pend('prev'); ops.push({ op: 'set_answer', key: 'prev', value: p.st }, { op: 'set_answer', key: 'role_changed', value: p.rc }); }
   ops.push({ op: 'set_answer', key: 'confirmed', value: [...new Set([...confirmed(), k])] });
+  const result = await change(ops, `ответ: ${low(QT[k]).replace(/\?$/, '')}`);
+  if (!result) return;
   delete U.pend[k];
-  await change(ops, `ответ: ${low(QT[k]).replace(/\?$/, '')}`);
   U.open = questions().find(q => !confirmed().includes(q)) || null;
   renderSide();
 }
