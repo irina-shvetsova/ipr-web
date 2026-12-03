@@ -1,4 +1,4 @@
-import { esc, methodologyHTML } from './render.js?v=polish-method-20261130';
+import { esc, methodologyHTML } from './render.js?v=block-method-20261130';
 
 export const needsClarification = p => ['needs_clarification', 'needs_more_evidence'].includes(p?.build_status);
 export const planComplete = p => !!p?.directions?.length && !(p.missing_directions || []).length && !['partial', 'materials_changed', 'needs_clarification', 'needs_more_evidence'].includes(p.build_status);

@@ -1,4 +1,4 @@
-import { BOOK_CATALOG } from './books.js?v=polish-method-20261130';
+import { BOOK_CATALOG } from './books.js?v=block-method-20261130';
 // Рендер плана из PlanState. Только отображение: всё, что считается, приходит из шлюза.
 
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -291,6 +291,7 @@ export function planHTML(s, o = {}) {
     x += `<div class="private-review"><h4>Твои ближайшие сверки</h4>${reviews.length ? '<ul>' + reviews.join('') + '</ul>' : '<p>Дату сверки можно указать под каждым шагом.</p>'}</div>`;
   }
   x += '</div>';
+  if (!o.export) x = x.replace(/(<h2 id="s([1-5])">[\s\S]*?<\/h2>)/g, (heading, _, number) => `<div class="section-heading">${heading}${blockMethodology(number)}</div>`);
   return x;
 }
 
@@ -299,6 +300,17 @@ export function exportHTML(s, o = {}) {
   const css = 'body{font-family:Arial,sans-serif;font-size:11pt;color:#111;max-width:760px;margin:24px auto;line-height:1.45}h1{font-size:20pt}h2{font-size:14pt;margin-top:22px;border-bottom:1px solid #999}h3{font-size:12pt}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px;vertical-align:top;text-align:left}th{width:28%;background:#f3f3f3}.kick,.toc,.hfoot,.wact,.wmonths,.addtask,.ask-t,.conf,button{display:none}.sn{display:inline-block;margin-right:8px}.hf{display:block;margin:8px 0}.hrow{display:block;margin:8px 0}.hrow>b{display:block;margin-bottom:4px}.book-controls{display:none}.kick2{font-size:14pt;font-weight:bold;margin:16px 0}.kick2 span{display:block;font-size:10pt;font-weight:normal}.mb-t{font-size:13pt;font-weight:bold;margin:12px 0}.qh2{font-weight:bold;margin-top:12px}.src{font-size:9pt;background:#eee;padding:0 4px;margin-right:6px}small{display:block;color:#555}.later{color:#555}';
   const body = planHTML(s, { ...o, mode: 'final', export: true }).replace(/<div class="kick">[\s\S]*?<\/div>/, '').replace(/<div class="kick2">([^<]*)<span>(.*?)<\/span><\/div>/g, '<h2>$1</h2><p>$2</p>').replace(/<div class="qh2">(.*?)<\/div>/g, '<p><b>$1</b></p>').replace(/<div class="mb-t">(.*?)<\/div>/g, '<h3>$1</h3>').replace(/<span class="sn">(.*?)<\/span>/g, '$1. ').replace(/<details[^>]*>/g, '<div>').replace(/<\/details>/g, '</div>').replace(/<summary>/g, '<p><b>').replace(/<\/summary>/g, '</b></p>');
   return `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>ИПР · ${esc(s.profile.name)}</title><style>${css}</style></head><body>${body}</body></html>`;
+}
+
+function blockMethodology(number) {
+  const explanations = {
+    1: 'Контекст связывает развитие с твоими рабочими задачами, целью и доступным временем. Здесь можно проверить, ради какого результата составлен план.',
+    2: 'Зоны роста — гипотезы на основе материалов и твоих ответов. Проверь объяснения: с ними можно не согласиться и выбрать другой фокус.',
+    3: 'Направления переводят выбранный навык в рабочие пробы: что сделать, когда, как получить обратную связь и проверить результат.',
+    4: 'Книги и другие источники поддерживают выбранный навык. Чтение дополняет практику: полезную идею нужно попробовать в рабочей задаче. Прочитанную книгу можно заменить.',
+    5: 'Саморефлексия помогает разобрать рабочую пробу: что произошло, что сработало и что изменить. Вопросы можно переписать под свою ситуацию.'
+  };
+  return `<details class="block-methodology"><summary>Зачем этот блок?</summary><div class="block-methodology-body"><p>${explanations[number]}</p>${methodologyHTML(true)}</div></details>`;
 }
 
 export function methodologyHTML(compact = false) {

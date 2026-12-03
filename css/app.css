@@ -595,3 +595,13 @@ li:hover>.wact,.wact:focus-within{opacity:1}
 .methodology-inline a{color:var(--lt);overflow-wrap:anywhere}
 .reflection-editor>summary:focus-visible,.methodology-inline>summary:focus-visible{outline:2px solid var(--lt);outline-offset:3px}
 @media(max-width:600px){.reflection-form{padding:16px;gap:16px}.reflection-editor>summary{padding:16px}.reflection-form textarea{padding:12px;min-height:240px}.reflection-form .btn{width:100%}}
+
+.section-heading{position:relative;margin-top:30px;margin-bottom:18px}
+.section-heading h2{margin-bottom:6px}
+.block-methodology{font-size:14px;line-height:1.6}
+.block-methodology>summary{display:list-item;width:fit-content;max-width:100%;padding:6px 0;color:var(--accent-ink);cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--l4)}
+.block-methodology>summary:focus-visible{outline:2px solid var(--lt);outline-offset:4px;border-radius:3px}
+.block-methodology-body{padding:16px 20px;margin-top:8px;border:1px solid var(--l6);border-radius:12px;background:var(--l7)}
+.block-methodology-body>p{margin:0;font-size:14px;line-height:1.65}
+.block-methodology-body .methodology-inline{margin:8px 0 0}
+@media print{.block-methodology{display:none}}

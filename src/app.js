@@ -1,12 +1,17 @@
-import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=polish-method-20261130';
+import { AutoRetry, MAX_ATTEMPTS } from './auto-retry.js?v=auto-retry-20261203';
+import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=auto-retry-20261203';
 // Экраны ИПР·AI: вход, материалы, сборка, уточнение, готовый план, вид руководителя.
-import { HttpApi, DemoApi } from './api.js?v=polish-method-20261130';
-import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=polish-method-20261130';
+import { HttpApi, DemoApi } from './api.js?v=auto-retry-20261203';
+import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=auto-retry-20261203';
 
 const $ = s => document.querySelector(s);
 const cfg = window.IPR_CONFIG || {};
 const autoBase = cfg.apiBase ?? (location.port === '8787' ? '/api' : 'demo');
 const api = autoBase === 'demo' ? new DemoApi() : new HttpApi(autoBase);
+
+let retryStorage;
+try { retryStorage = window.localStorage; } catch { retryStorage = null; }
+const autoRetry = new AutoRetry({ storage: retryStorage, locks: navigator.locks, scope: String(autoBase) });
 
 const U = {
   screen: 'start', plan: null, planId: null, tab: 'ask', open: null, pend: {}, msgs: [], flash: {}, changes: [],
@@ -84,10 +89,11 @@ function startHTML() {
   if (U.bootError) return `<div class="sblock" role="alert"><h3>Не удалось подключиться к приложению</h3><p class="sh2">${esc(U.bootError)}</p><p>Проверь, что новая версия API-функции запущена, и попробуй ещё раз.</p><button class="btn" data-retry-boot="1">Повторить подключение</button></div>`;
 
   if (U.screen === 'build') {
+    if (U.autoRetryWaiting) return `<div class="build" role="status" aria-live="polite"><h2>Продолжаем сборку</h2><p>Сервис не завершил предыдущую попытку. Повтор ${U.autoRetryWaiting} из ${MAX_ATTEMPTS} начнётся автоматически.</p><p class="later">Сохранённые результаты будут использованы повторно. Оставь страницу открытой.</p></div>`;
     const steps = U.job?.steps?.length ? U.job.steps : ['Готовлю материалы'];
     const cur = U.job?.current ?? 0;
     $('#scard').className = 'scard center';
-    return `<div class="build" role="status" aria-live="polite"><h2>${U.plan?.clarifications?.submitted ? 'Собираю план по ответам' : 'Разбираю материалы'}</h2><ul class="blist">${steps.map((b, i) => `<li class="${i < cur ? 'done' : i === cur ? 'now' : ''}"><span class="d">${i < cur ? '✓' : ''}</span>${esc(b)}</li>`).join('')}</ul><p class="later" style="margin-top:14px">Обычно это занимает пару минут. Результат сохранится. Можно вернуться к этому плану позже.</p></div>`;
+    return `<div class="build" role="status" aria-live="polite"><h2>${U.plan?.clarifications?.submitted ? 'Собираю план по ответам' : 'Разбираю материалы'}</h2><ul class="blist">${steps.map((b, i) => `<li class="${i < cur ? 'done' : i === cur ? 'now' : ''}"><span class="d">${i < cur ? '✓' : ''}</span>${esc(b)}</li>`).join('')}</ul><p class="later" style="margin-top:14px">Попытка ${U.retryAttempt || 1} из ${MAX_ATTEMPTS}. При временном сбое попробуем ещё раз автоматически. Для автоматического продолжения оставь страницу открытой.</p></div>`;
   }
   $('#scard').className = 'scard';
   if (!api.session) {
@@ -417,11 +423,11 @@ window.addEventListener('pagehide', flushClicks);
 document.addEventListener('click', e => { if (e.target.closest?.('#startScr [data-demo],#startScr [data-demof],#startScr .drop,#startScr label')) startBegin(e); }, true);
 
 function failedBuild(job) {
-  U.buildError = { text: job.error || 'Сборка остановлена.', phase: job.phase || 'clarify', jobId: job.job_id };
+  U.buildError = { text: job.error || 'Сборка остановлена.', phase: job.phase || 'clarify', jobId: job.job_id, attempts: autoRetry.read(U.planId)?.attempt || 1 };
   U.screen = 'failed';
 }
 function failureHTML() {
-  return `<h2>Сборка остановлена</h2><div class="bdiag" role="alert"><p>${esc(U.buildError?.text || 'Не удалось завершить сборку.')}</p><p>Материалы и сохранённые ответы остались в этом плане. Повтор запускается только по нажатию кнопки.</p><button class="btn" data-retry-build="1" ${U.busy ? 'disabled' : ''}>${U.busy ? 'Запускаю…' : 'Повторить сборку'}</button>${U.buildError?.phase === 'finalize' ? '<button class="btn ghost" data-edit-clarifications="1">Проверить ответы</button>' : ''}</div>`;
+  return `<h2>Сборка остановлена</h2><div class="bdiag" role="alert"><p>${esc(U.buildError?.text || 'Не удалось завершить сборку.')}</p><p>${U.buildError?.attempts >= MAX_ATTEMPTS ? "Не удалось завершить сборку за три попытки." : "Автоматическое продолжение остановлено."} Материалы и сохранённые ответы остались в плане. Можно запустить новую серию попыток кнопкой ниже.</p><button class="btn" data-retry-build="1" ${U.busy ? 'disabled' : ''}>${U.busy ? 'Запускаю…' : 'Повторить сборку'}</button>${U.buildError?.phase === 'finalize' ? '<button class="btn ghost" data-edit-clarifications="1">Проверить ответы</button>' : ''}</div>`;
 }
 function render() {
   trackScreens();
@@ -502,13 +508,32 @@ function saveClarificationDraft() {
 async function poll(jobId) {
   const token = ++pollToken;
   U.pollJob = jobId;
+  U.autoRetryWaiting = null;
+  U.retryAttempt = autoRetry.register(U.planId,jobId)?.attempt || 1;
+  let readFailures = 0;
   try {
     while (token === pollToken) {
-      const { job } = await api.job(jobId);
+      let job;
+      try { ({job} = await api.job(jobId)); readFailures=0; }
+      catch (e) {
+        if ((!e.status || e.status>=500) && ++readFailures<=2) { await new Promise(r=>setTimeout(r,2000*readFailures)); continue; }
+        throw e;
+      }
       if (token !== pollToken) return;
       U.job = job;
       if (['done', 'needs_clarification', 'needs_more_evidence', 'partial'].includes(job.status)) { await openPlan(U.planId, false); return; }
       if (job.status === 'failed') {
+        const planId=U.planId;
+        const next=await autoRetry.retry({planId,job,getPlan:()=>api.getPlan(planId),
+          isCurrent:()=>token===pollToken && U.planId===planId,
+          onWaiting: attempt=>{U.autoRetryWaiting=attempt;render();},
+          launch:(plan,phase)=>phase==='finalize'
+            ? api.submitClarifications(planId,plan.version,plan.clarifications?.answers || {})
+            : phase==='directions' ? api.retryDirections(planId) : api.build(planId),
+        });
+        if(token!==pollToken)return;
+        U.autoRetryWaiting=null;
+        if(next){jobId=next;U.pollJob=next;U.retryAttempt=autoRetry.read(planId)?.attempt || 1;U.job=null;render();continue;}
         failedBuild(job);
         const r = await api.getPlan(U.planId); U.plan = r.plan;
         U.clarifyAnswers = { ...(U.plan.clarifications?.answers || {}) };
@@ -534,7 +559,7 @@ async function openPlan(planId, resume = true) {
   }
   if (resume && U.plan.active_job) {
     const { job } = await api.job(U.plan.active_job);
-    if (job.status === 'failed') { failedBuild(job); render(); return; }
+    if (job.status === 'failed') { U.screen='build'; render(); await poll(job.job_id); return; }
     if (['queued', 'running'].includes(job.status)) { U.screen = 'build'; render(); await poll(job.job_id); return; }
   }
   U.open = questions().find(q => !confirmed().includes(q)) || null;
@@ -732,7 +757,7 @@ document.addEventListener('click', async e => {
         const phase = U.buildError?.phase;
         const r = phase === 'finalize' ? await api.submitClarifications(U.planId, U.plan.version, U.clarifyAnswers)
           : phase === 'directions' ? await api.retryDirections(U.planId) : await api.build(U.planId);
-        U.buildError = null; U.screen = 'build'; U.job = null; render(); await poll(r.job_id);
+        U.buildError = null; U.autoRetryWaiting=null; U.screen = 'build'; U.job = null; render(); await poll(r.job_id);
       } finally { U.busy = false; if (U.screen === 'failed') render(); }
       return;
     }
