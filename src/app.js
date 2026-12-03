@@ -1,8 +1,8 @@
-import { AutoRetry, MAX_ATTEMPTS } from './auto-retry.js?v=auto-retry-20261203';
-import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=auto-retry-20261203';
+import { AutoRetry, MAX_ATTEMPTS } from './auto-retry.js?v=analysis-contract-20261203';
+import { clarificationHTML, needsClarification, planComplete } from './clarifications.js?v=analysis-contract-20261203';
 // Экраны ИПР·AI: вход, материалы, сборка, уточнение, готовый план, вид руководителя.
-import { HttpApi, DemoApi } from './api.js?v=auto-retry-20261203';
-import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=auto-retry-20261203';
+import { HttpApi, DemoApi } from './api.js?v=analysis-contract-20261203';
+import { planHTML, exportHTML, esc, low, cap, listRu, plural, TYPE_LABEL, TIME, GOALS, PREV_ST, goalShort, hyp, dir, methodologyHTML, hrStatusHTML, actionReviewHTML } from './render.js?v=analysis-contract-20261203';
 
 const $ = s => document.querySelector(s);
 const cfg = window.IPR_CONFIG || {};
@@ -423,6 +423,7 @@ window.addEventListener('pagehide', flushClicks);
 document.addEventListener('click', e => { if (e.target.closest?.('#startScr [data-demo],#startScr [data-demof],#startScr .drop,#startScr label')) startBegin(e); }, true);
 
 function failedBuild(job) {
+  U.busy = false; U.autoRetryWaiting = null;
   U.buildError = { text: job.error || 'Сборка остановлена.', phase: job.phase || 'clarify', jobId: job.job_id, attempts: autoRetry.read(U.planId)?.attempt || 1 };
   U.screen = 'failed';
 }
@@ -772,7 +773,7 @@ document.addEventListener('click', async e => {
         const r = await api.submitClarifications(U.planId, U.plan.version, U.clarifyAnswers);
         U.plan.clarifications.submitted = true;
         U.screen = 'build'; U.job = null; render(); await poll(r.job_id);
-      } finally { U.busy = false; if (U.screen === 'clarify') render(); }
+      } finally { U.busy = false; if (['clarify','failed'].includes(U.screen)) render(); }
       return;
     }
     if (d.resumePoll) { U.screen = 'build'; render(); await poll(U.pollJob); return; }
