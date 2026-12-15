@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v10';
-import * as M from './model.js?v=v10';
-import * as V from './views.js?v=v10';
+import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v11';
+import * as M from './model.js?v=v11';
+import * as V from './views.js?v=v11';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -81,6 +81,8 @@ function render() {
   // R37: вперёд по пройденным шагам — только в демо; в рабочем режиме будущие шаги недоступны (R1)
   $('nav').innerHTML = U.mode === 'flow' ? V.navHTML(V.stageOf(U.step), { reached: api?.demo ? U.reached : V.stageOf(U.step) }) : '';
   $('.method').hidden = U.mode !== 'flow';
+  // v11 R7: на шаге 1 «Сообщить о проблеме» стоит в левой колонке, в шапке её нет
+  $('.headActs .fb').hidden = U.mode === 'flow' && U.step === 'data';
   const main = $('main');
   if (U.mode === 'boot') main.innerHTML = '<div class=question role=status><span class=cap>ИПР·AI</span><h1>Подключаюсь…</h1><div class=building></div></div>';
   else if (U.mode === 'login') main.innerHTML = V.loginHTML(U);
@@ -123,6 +125,23 @@ function refreshSetup() {
   const t = document.createElement('template');
   t.innerHTML = V.dataHTML(U);
   for (const id of ['roles', 'choices', 'tip', 'count']) { const a = $('#' + id), b = t.content.querySelector('#' + id); if (a && b) a.innerHTML = b.innerHTML; }
+  const c = $('#count'), pct = t.content.querySelector('#count')?.style.getPropertyValue('--pct');
+  if (c && pct) c.style.setProperty('--pct', pct);
+}
+
+// v11 R2: выпадающий список ролей
+function showRoles(open) {
+  const list = $('#roles'), input = $('#role');
+  if (!list || !input) return;
+  list.hidden = !open;
+  input.setAttribute('aria-expanded', String(open));
+}
+// v11 R4: поле своей задачи
+function openTask() { const c = $('.setup .custom'); if (!c) return; c.hidden = false; $('#taskDraft').focus(); }
+function closeTask() {
+  U.d.taskDraft = ''; saveDraft();
+  const c = $('.setup .custom'); if (!c) return;
+  $('#taskDraft').value = ''; c.hidden = true; refreshSetup();
 }
 
 async function addFiles(list, target = U.d.files) {
@@ -250,7 +269,9 @@ function begin() {
   const missing = [!d.role.trim(), !d.tasks.length, !d.story.trim()];
   if (missing.some(Boolean)) {
     U.bad = missing; U.err = 'Заполни отмеченные поля, чтобы перейти к вопросам.'; render();
-    $('#' + ['role', 'taskDraft', 'story'][missing.indexOf(true)])?.focus(); return;
+    if (missing.indexOf(true) === 1) openTask(); // v11 R5
+    else $('#' + ['role', 'taskDraft', 'story'][missing.indexOf(true)])?.focus();
+    return;
   }
   U.bad = null; U.err = ''; U.step = 'q'; U.qi = 0; render();
 }
@@ -811,9 +832,13 @@ const ACT = {
   'pick-files': () => $('#file').click(),
   'file-remove': b => { U.d.files.splice(+b.dataset.i, 1); saveDraft(); render(); },
   'note-remove': b => { U.d.notes.splice(+b.dataset.i, 1); saveDraft(); render(); },
-  role: b => { U.d.role = b.dataset.v; saveDraft(); render(); },
+  role: b => { U.d.role = b.dataset.v; saveDraft(); render(); $('#role')?.focus(); },
+  'role-open': () => showRoles(true),
+  'role-toggle': () => { showRoles($('#roles').hidden); },
   task: b => { const t = b.dataset.v; U.d.tasks = U.d.tasks.includes(t) ? U.d.tasks.filter(x => x !== t) : [...U.d.tasks, t]; saveDraft(); refreshSetup(); },
-  'task-add': () => { const had = U.d.taskDraft.trim(); addTask(); $('#taskDraft').value = ''; refreshSetup(); if (!had) $('#taskDraft').focus(); },
+  'task-add': () => { const had = U.d.taskDraft.trim(); addTask(); $('#taskDraft').value = ''; refreshSetup(); if (!had) $('#taskDraft').focus(); else closeTask(); },
+  'task-open': () => openTask(),
+  'task-close': () => closeTask(),
   begin: () => begin(),
   choose: b => { const i = +b.dataset.i, j = +b.dataset.j; U.d.choice[i] = j; saveDraft(); render(); if (j === M.OWN) $('#own')?.focus(); },
   next: () => nextQuestion(),
@@ -862,9 +887,17 @@ document.addEventListener('input', e => {
   if (k === 'clar') { U.clar[t.dataset.id] = t.value; $('main .err').textContent = ''; const s = $('.skip'); if (s) s.hidden = Boolean(t.value.trim()); saveClar(); return; }
   if (k === 'kind') return;
   U.d[k] = t.value; saveDraft();
+  if (k === 'role') showRoles(false);
   if (['role', 'taskDraft', 'story'].includes(k)) { refreshSetup(); if (U.bad) { const i = ['role', 'taskDraft', 'story'].indexOf(k); if (t.value.trim()) { U.bad[i] = false; $('#' + ['roleTitle', 'taskTitle', 'storyTitle'][i])?.classList.remove('bad'); } } }
 });
 document.addEventListener('change', e => { if (e.target.dataset?.bind === 'kind') { U.d.files[0].kind = e.target.value; saveDraft(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'taskDraft') { e.preventDefault(); ACT['task-add'](); } });
+// v11 R2, E1, E4: клавиатура и закрытие списка ролей
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' && e.target.id === 'role') { e.preventDefault(); showRoles(true); $('#roles button')?.focus(); }
+  if (e.key === 'Escape' && $('#roles') && !$('#roles').hidden && e.target.closest?.('.roleInput')) { e.preventDefault(); showRoles(false); $('#role').focus(); }
+});
+document.addEventListener('focusin', e => { if (!e.target.closest?.('.roleInput')) showRoles(false); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest?.('.roleInput')) showRoles(false); });
 
 boot();
