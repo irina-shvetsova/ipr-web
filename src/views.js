@@ -45,7 +45,7 @@ export function plansHTML(U) {
   return `<div class="question screen"><span class=cap>ИПР·AI</span><h1>Мои планы</h1><p>${own.length ? 'Открой план, чтобы продолжить, или начни новый.' : 'Планов пока нет. Начни первый: это займёт около 15 минут.'}</p>
 ${own.map(p => row(p, 'open-plan')).join('')}
 ${mgr.length ? `<h2 class=sub>Планы сотрудников</h2>${mgr.map(p => row(p, 'open-manager')).join('')}` : ''}
-<div class=actions><span></span><button class=btn data-act="new-plan">Новый план →</button></div></div>`;
+<div class=actions>${U.hr ? '<a class=link href="hr.html">Аналитика для HR →</a>' : '<span></span>'}<button class=btn data-act="new-plan">Новый план →</button></div></div>`;
 }
 
 // ---------------------------------------------------------------- шаг 1

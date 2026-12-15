@@ -58,6 +58,16 @@ export class HttpApi {
   versions(planId) { return this.req('GET', `/plans/${planId}/versions`); }
   restore(planId, v) { return this.req('POST', `/plans/${planId}/versions/${v}/restore`); }
   send(planId, email) { return this.req('POST', `/plans/${planId}/send`, { manager_email: email }); }
+  /** Отметка активности для аналитики HR (hr-dashboard R5, R7): не ждёт ответа и не бросает ошибку */
+  activity(body) {
+    if (!this.session || this.temp) return;
+    try {
+      this.fetch(this.base + '/activity', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.session}` }, body: JSON.stringify(body) }).catch(() => {});
+    } catch { /* отметки не должны мешать работе */ }
+  }
+  hrPlans(quarter) { return this.req('GET', `/hr/plans${quarter ? `?quarter=${encodeURIComponent(quarter)}` : ''}`); }
+  hrCard(id) { return this.req('GET', `/hr/plans/${encodeURIComponent(id)}`); }
+  hrDocx(id) { return this.req('GET', `/hr/plans/${encodeURIComponent(id)}/docx`); }
   /** Событие в журнал: не ждёт ответа и никогда не бросает ошибку (R6) */
   clientLog(kind, data = {}) {
     try {
@@ -79,6 +89,7 @@ export class DemoApi {
   setSession() {}
   async authConfig() { return { mode: 'demo' }; }
   clientLog() {}
+  activity() {}
   async listPlans() { return { plans: this.state ? [{ plan_id: 'demo', role: 'owner', version: this.state.version, name: this.state.profile?.name }] : [] }; }
   async createPlan(body) {
     await this.load();

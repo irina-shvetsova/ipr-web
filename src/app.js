@@ -95,6 +95,7 @@ function render() {
   else if (U.step === 'work') main.innerHTML = V.workHTML(U, U.k, dockHint());
   else if (U.step === 'final') main.innerHTML = V.finalHTML(U, { hint: dockHint() });
   if (U.step === 'data' && U.mode === 'flow') bindSetup();
+  trackStage(); // hr-dashboard R7
   if (key !== lastKey) { lastKey = key; scrollTo(0, 0); const h = $('main article h1') || $('main h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
 }
 
@@ -195,7 +196,7 @@ async function boot() {
 addEventListener('hashchange', () => { if (location.hash.includes('login=')) boot(); });
 
 async function afterLogin() {
-  try { U.plans = (await api.listPlans()).plans || []; } catch (e) { if (e.status === 401) return toLogin(); toast(e.message); }
+  try { const r = await api.listPlans(); U.plans = r.plans || []; U.hr = r.hr === true; } catch (e) { if (e.status === 401) return toLogin(); toast(e.message); }
   const last = store.get('ipr_last_plan');
   if (last) { const ok = await openPlan(last, { quiet: true }); if (ok) return; }
   U.mode = 'plans'; render();
@@ -292,7 +293,7 @@ async function runChain() {
   const c = U.chain;
   U.chainError = null; U.step = 'chain'; U.phase = 'clarify'; U.job = null; render();
   try {
-    if (!c.planId) { const r = await api.createPlan(M.createBody(U.d)); c.planId = r.plan.plan_id; setPlan(r.plan); }
+    if (!c.planId) { const r = await api.createPlan(M.createBody(U.d)); c.planId = r.plan.plan_id; linkJourney(c.planId); setPlan(r.plan); }
     const single = U.d.files.length === 1;
     const items = [
       ...U.d.files.filter(f => !f.lost).map(f => ({ name: f.name, b64: f.b64 || '', type: single ? f.kind : undefined })),
@@ -805,6 +806,50 @@ function reportError(message, where) { if (errCount++ >= 10) return; api?.client
 addEventListener('error', e => reportError(e.message, `${e.filename || ''}:${e.lineno || ''}:${e.colno || ''}`));
 addEventListener('unhandledrejection', e => reportError(e.reason?.message || e.reason, String(e.reason?.stack || '').split('\n').slice(0, 2).join(' ')));
 
+// ---------------------------------------------------------------- отметки активности для HR (hr-dashboard R4, R7)
+
+const local = {
+  get: k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* без хранилища отметки идут по новому пути */ } },
+};
+const newJid = () => (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 32).padEnd(16, '0');
+const journeys = () => local.get('ipr_journeys') || { draft: null, plans: {} };
+function newJourney() { const j = journeys(); j.draft = newJid(); local.set('ipr_journeys', j); }
+function linkJourney(planId) { const j = journeys(); j.plans[planId] = j.draft || newJid(); j.draft = null; local.set('ipr_journeys', j); }
+function currentJourney() {
+  const j = journeys();
+  if (U.planId) { if (!j.plans[U.planId]) { j.plans[U.planId] = newJid(); local.set('ipr_journeys', j); } return j.plans[U.planId]; }
+  if (!j.draft) { j.draft = newJid(); local.set('ipr_journeys', j); }
+  return j.draft;
+}
+const track = { acc: 0, lastInput: 0, stage: null, jid: null, sentAt: Date.now() };
+const tracking = () => api && !api.demo && !api.temp && U.mode === 'flow';
+/** Ожидание генерации: экран сборки, индикатор «Готовлю…» или кнопка «ИИ думает…» */
+const waiting = () => Boolean(document.querySelector('.building')) || [...document.querySelectorAll('button')].some(b => b.textContent.includes('ИИ думает'));
+function flushActivity(final = false) {
+  if (!track.jid || track.stage == null) return;
+  const active_s = Math.min(90, Math.round(track.acc));
+  track.acc -= active_s; track.sentAt = Date.now();
+  api.activity({ journey_id: track.jid, plan_id: U.planId || undefined, stage: track.stage, active_s, ...(final ? { final: true } : {}) });
+}
+/** Вызывается при каждой отрисовке: смена этапа отправляет отметку сразу */
+function trackStage() {
+  if (!tracking()) return;
+  const stage = V.stageOf(U.step), jid = currentJourney();
+  if (stage === track.stage && jid === track.jid) return;
+  if (track.jid) flushActivity();
+  Object.assign(track, { stage, jid, acc: track.jid === jid ? track.acc : 0 });
+  flushActivity(stage === 3);
+}
+for (const ev of ['keydown', 'pointerdown', 'scroll', 'input']) addEventListener(ev, () => { track.lastInput = Date.now(); }, { passive: true, capture: true });
+setInterval(() => {
+  if (!tracking() || track.stage == null) return;
+  if (document.visibilityState === 'visible' && Date.now() - track.lastInput < 60000 && !waiting()) track.acc += 1;
+  if (Date.now() - track.sentAt >= 60000 && track.acc >= 1) flushActivity();
+}, 1000);
+addEventListener('pagehide', () => { if (tracking() && track.acc >= 1) flushActivity(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && tracking() && track.acc >= 1) flushActivity(); });
+
 // ---------------------------------------------------------------- действия
 
 const ACT = {
@@ -819,7 +864,7 @@ const ACT = {
   },
   guest: async () => { try { await api.guest($('#code').value.trim()); await afterLogin(); } catch (e) { $('main .err').textContent = e.message; } },
   relogin: () => { U.loginSent = null; render(); },
-  'new-plan': () => { ++pollToken; Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, uploaded: [], chain: null, chainError: null, msgs: [], tooBig: [], reached: 0, d: loadDraft() || emptyDraft() }); store.set('ipr_last_plan', null); render(); },
+  'new-plan': () => { newJourney(); ++pollToken; Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, uploaded: [], chain: null, chainError: null, msgs: [], tooBig: [], reached: 0, d: loadDraft() || emptyDraft() }); store.set('ipr_last_plan', null); render(); },
   'open-plan': b => openPlan(b.dataset.id),
   'open-manager': b => openManager(b.dataset.id),
   'manager-back': () => { U.mode = 'flow'; render(); },
