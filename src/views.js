@@ -78,7 +78,7 @@ export function questionHTML(U, i) {
   const q = QUESTIONS[i], d = U.d;
   const opts = [...q.slice(2), ...(hasOwn(i) ? ['Свой вариант'] : [])];
   const last = i === 4 ? (d.files.some(f => f.kind === '360') ? 'Подготовить вопросы по 360°' : 'К зонам развития') : 'Далее';
-  return `<div class=question>${U.hint}${intro(i, 5, false)}<h1 tabindex=-1>${esc(q[0])}</h1><p style="overflow-wrap:anywhere">${esc(q[1])}</p>${opts.map((v, j) => `<button class="opt ${d.choice[i] === j ? 'on' : ''}" aria-pressed="${d.choice[i] === j}" data-act="choose" data-i="${i}" data-j="${j}"><span class=num>${n2(j)}</span>${esc(v)}<span>${d.choice[i] === j ? '✓' : ''}</span></button>`).join('')}${d.choice[i] === OWN && hasOwn(i) ? `<textarea id=own aria-label="Свой ответ" placeholder="Напиши свой ответ" data-bind="own" data-i="${i}">${esc(d.own[i])}</textarea>` : ''}${actions(i ? 'Назад' : 'Назад', last, 'next')}</div>`;
+  return `<div class=question>${U.hint}${intro(i, 5)}<h1 tabindex=-1>${esc(q[0])}</h1><p style="overflow-wrap:anywhere">${esc(q[1])}</p>${opts.map((v, j) => `<button class="opt ${d.choice[i] === j ? 'on' : ''}" aria-pressed="${d.choice[i] === j}" data-act="choose" data-i="${i}" data-j="${j}"><span class=num>${n2(j)}</span>${esc(v)}<span>${d.choice[i] === j ? '✓' : ''}</span></button>`).join('')}${d.choice[i] === OWN && hasOwn(i) ? `<textarea id=own aria-label="Свой ответ" placeholder="Напиши свой ответ" data-bind="own" data-i="${i}">${esc(d.own[i])}</textarea>` : ''}${actions(i ? 'Назад' : 'Назад', last, 'next')}</div>`;
 }
 
 /** Ход сборки (R15), а также ошибки цепочки создания плана (R14) */
