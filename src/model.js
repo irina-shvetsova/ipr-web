@@ -1,0 +1,289 @@
+// Чистая логика нового фронта (макет v10): константы, ответы на пять вопросов, выбор шага,
+// раскладка полей направления по пяти блокам. Без DOM, проверяется в Node.
+
+export const esc = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+export const n2 = i => '0' + (i + 1);
+
+export const STAGES = ['Мои данные', 'Уточнения', 'Работа с планом', 'Готовый ИПР'];
+export const BLOCKS = ['Зоны развития', 'Практика', 'Обучение', 'Саморефлексия', 'К встрече'];
+export const BLOCK_LEADS = [
+  'Выбери до трёх зон на квартал. Проверь, подходят ли тебе навыки и ожидаемые результаты.',
+  'Проверь действия на каждый месяц. Их можно менять и дополнять.',
+  'Выбери, что поможет освоить навык.',
+  'Настрой вопросы, которые помогут заметить изменения.',
+  'Что важно обсудить с руководителем?',
+];
+export const NEXT_LABELS = ['К практике', 'К обучению', 'К саморефлексии', 'К вопросам для встречи', 'Собрать итоговый ИПР'];
+export const METHOD = [
+  'Зона описывает, что хочется изменить в работе. Навык показывает, чему учиться, а результат помогает заметить прогресс к концу квартала.',
+  'Действие привязано к реальной задаче. Сначала попробуй новый способ, затем повтори его и сравни результаты.',
+  'Выбирай материал под конкретный навык. Применяй один приём за раз, чтобы увидеть эффект.',
+  'В конце месяца вспомни конкретный эпизод. Сравни свои действия и результат с тем, что происходило раньше.',
+  'Вопросы помогают сверить приоритеты, поддержку и критерии результата с руководителем.',
+];
+export const CHIPS = [
+  ['Сделать конкретнее', 'Предложить другой вариант'],
+  ['Упростить действие', 'Уложить в 15 минут'],
+  ['Без наставника', 'Предложить другой формат'],
+  ['Сделать вопрос короче', 'Спросить о прогрессе'],
+  ['Уточнить критерии успеха', 'Обсудить поддержку'],
+];
+export const CHAT_EXAMPLES = [
+  'Хочу развивать переговоры с заказчиками, а не управление командой.',
+  'Могу заниматься только 30 минут в неделю. Сократи практику.',
+  'Замени чтение книги разбором примера с коллегой.',
+  'Добавь вопрос о том, как мои действия влияют на команду.',
+  'Хочу обсудить с руководителем критерии успеха.',
+];
+
+/** Пять вопросов перед планом: [заголовок, подсказка, вариант 1, 2, 3] */
+export const QUESTIONS = [
+  ['Куда хочешь расти?', 'Выбери ориентир на ближайший квартал.', 'Расти в своей роли', 'Подготовиться к новой роли', 'Понять, в каком направлении развиваться'],
+  ['Что сейчас важнее всего в работе?', 'Выбери одну задачу, на которой можно тренироваться.', 'Доводить задачи до результата в срок', 'Договариваться о приоритетах с коллегами', 'Передать часть задач команде'],
+  ['Что у тебя уже хорошо получается?', 'На эту сильную сторону можно опереться в практике.', 'Структурировать информацию', 'Находить общий язык с людьми', 'Замечать риски заранее'],
+  ['Как прошёл прошлый ИПР?', 'Так мы поймём, стоит ли продолжать начатое.', 'Удалось выполнить основную часть', 'Часть действий осталась на потом', 'У меня ещё не было ИПР'],
+  ['Сколько времени есть на развитие?', 'Прикинь, сколько времени получится выделять каждую неделю.', 'До 1 часа', '2–3 часа', 'От 4 часов'],
+];
+export const TIME_IDS = ['1', '3', '5'];
+export const OWN = 3; // индекс варианта «Свой»
+/** У вопроса о времени варианта «Свой» нет: шлюзу нужен бюджет из списка */
+export const hasOwn = i => i !== 4;
+export const ANSWER_KEYS = ['goal', 'priority', 'strengths', 'prev_summary', 'time'];
+
+export const ROLES = ['Руководитель группы', 'Руководитель отдела', 'Эксперт', 'Менеджер проекта'];
+export const ROLE_TASKS = {
+  'Руководитель группы': ['Квартальная отчётность', 'Проверка работы команды', 'Согласования с дирекцией', 'Запуск нового направления', 'Найм в команду', 'Развитие команды'],
+  'Руководитель отдела': ['Согласования с дирекцией', 'Запуск нового направления', 'Найм в команду', 'Развитие команды', 'Квартальная отчётность'],
+  'Эксперт': ['Экспертиза по проектам', 'Методология и стандарты', 'Обучение коллег', 'Запуск нового направления', 'Согласования с дирекцией'],
+  'Менеджер проекта': ['Сроки проекта', 'Работа с заказчиком', 'Запуск нового направления', 'Квартальная отчётность', 'Развитие команды'],
+};
+export const GENERIC_TASKS = ['Квартальная отчётность', 'Запуск нового направления', 'Согласования с дирекцией', 'Развитие команды', 'Обучение коллег'];
+
+export function roleKey(role) {
+  const r = String(role || '').trim();
+  if (ROLES.includes(r)) return r;
+  if (/руковод.*отдел/i.test(r)) return 'Руководитель отдела';
+  if (/руковод/i.test(r)) return 'Руководитель группы';
+  if (/эксперт|аналитик|специалист/i.test(r)) return 'Эксперт';
+  if (/проект/i.test(r)) return 'Менеджер проекта';
+  return null;
+}
+export const taskSuggestions = (role, tasks = []) => [...new Set([...(roleKey(role) ? ROLE_TASKS[roleKey(role)] : GENERIC_TASKS), ...tasks])];
+
+/** Тип документа по имени: отчёт 360 или другой */
+export const guessKind = name => (/360|триста[ _-]*шестьдесят/i.test(String(name)) ? '360' : 'other');
+
+/** Текст ответа на вопрос i: вариант или свой ввод */
+export function answerText(i, choice, own) {
+  const c = choice[i];
+  if (c === OWN) return String(own[i] || '').trim();
+  return c >= 0 ? QUESTIONS[i][c + 2] : '';
+}
+export const answered = (i, choice, own) => choice[i] >= 0 && Boolean(answerText(i, choice, own)) && (hasOwn(i) || choice[i] !== OWN);
+
+/** Ответы на пять вопросов в формате POST /plans (R13) */
+export function answersBody(choice, own) {
+  const out = {};
+  if (answered(0, choice, own)) {
+    out.goal = choice[0] === 0 ? { type: 'role' } : choice[0] === 2 ? { type: 'search' } : { type: 'own', text: answerText(0, choice, own) };
+  }
+  if (answered(1, choice, own)) out.priority = answerText(1, choice, own);
+  if (answered(2, choice, own)) out.strengths = { selected: [], own: [answerText(2, choice, own)] };
+  if (answered(3, choice, own)) out.prev_summary = answerText(3, choice, own);
+  if (answered(4, choice, own)) out.time = TIME_IDS[choice[4]];
+  return out;
+}
+/** Значение одного ответа для PUT /plans/{id}/answers/{key} */
+export const answerValue = (i, choice, own) => answersBody(choice, own)[ANSWER_KEYS[i]];
+
+/** Обратно: ответы плана → выбор вариантов (для «Мои данные» у открытого плана) */
+export function choicesFromAnswers(answers = {}) {
+  const choice = Array(5).fill(-1), own = Array(5).fill('');
+  const pick = (i, text) => {
+    if (!text) return;
+    const j = QUESTIONS[i].slice(2).indexOf(text);
+    if (j >= 0) choice[i] = j; else if (hasOwn(i)) { choice[i] = OWN; own[i] = text; }
+  };
+  const g = answers.goal;
+  if (g?.type === 'role') choice[0] = 0;
+  else if (g?.type === 'search') choice[0] = 2;
+  else if (g?.type === 'own') pick(0, g.text);
+  pick(1, answers.priority);
+  pick(2, answers.strengths?.own?.[0]);
+  pick(3, answers.prev_summary);
+  if (TIME_IDS.includes(answers.time)) choice[4] = TIME_IDS.indexOf(answers.time);
+  return { choice, own };
+}
+
+/** Тело POST /plans из данных шага 1 и ответов шага 2 */
+export function createBody(d) {
+  return {
+    profile: { name: String(d.name || '').trim(), role: String(d.role || '').trim() },
+    tasks: (d.tasks || []).map(t => String(t).trim()).filter(Boolean),
+    story: String(d.story || '').trim(),
+    answers: answersBody(d.choice, d.own),
+  };
+}
+
+/** Шаг, на который попадает открытый план (R3). job — активная задача сборки, если есть */
+export function stepFor(plan, job = null) {
+  if (job && ['queued', 'running', 'failed'].includes(job.status)) return 'build';
+  const st = plan?.build_status;
+  if (st === 'needs_clarification' || st === 'needs_more_evidence') return 'clarify';
+  if (['ready', 'partial', 'materials_changed'].includes(st)) return 'work';
+  return 'build';
+}
+
+// ---------------------------------------------------------------- зоны и блоки
+
+const hasText = v => typeof v === 'string' ? v.trim().length > 0 : Array.isArray(v) ? v.some(x => String(x ?? '').trim()) : v != null && v !== false;
+export const hypothesisOf = (plan, hid) => (plan?.hypotheses || []).find(h => h.id === hid) || null;
+export const directionOf = (plan, hid) => (plan?.directions || []).find(d => d.hypothesis_id === hid) || null;
+
+/** Зоны плана в порядке selected. missing — направление не достроено */
+export function zones(plan) {
+  const missing = new Set(plan?.missing_directions || []);
+  return (plan?.selected || []).map(hid => {
+    const direction = directionOf(plan, hid);
+    return { hid, hypothesis: hypothesisOf(plan, hid), direction, missing: missing.has(hid) || !direction };
+  });
+}
+export const zoneTitle = z => z.direction?.title || z.hypothesis?.topic || 'Зона';
+
+/** Невыбранные гипотезы для окна «Добавить/Заменить зону» (R27) */
+export function zoneOptions(plan) {
+  const sel = new Set(plan?.selected || []);
+  return (plan?.ranking || []).filter(r => !sel.has(r.hypothesis_id)).map(r => {
+    const h = hypothesisOf(plan, r.hypothesis_id);
+    return { hid: r.hypothesis_id, topic: h?.topic || r.hypothesis_id, reason: (r.reasons || [])[0] || h?.statement || '' };
+  });
+}
+
+const F = (label, field, d, extra = {}) => ({ kind: 'field', label, field, value: d?.[field], editable: true, ...extra });
+const L = (label, field, d) => ({ kind: 'list', label, field, value: d?.[field], editable: true });
+
+/**
+ * Пункты блока k для зоны (R24). Пустые и null поля не попадают.
+ * kind: field (edit_field), list (set_list), steps (группы шагов), book, readonly
+ */
+export function blockItems(plan, zone, k) {
+  const d = zone.direction;
+  if (!d) return [];
+  let items = [];
+  if (k === 0) {
+    items = [
+      F('Зона развития', 'title', d, { big: true }),
+      { kind: 'readonly', label: 'Навык', field: 'skill_label', value: d.skill_label },
+      F('Почему эта зона', 'selection_reason', d),
+      F('Почему эта зона', 'basis', d),
+      F('Ключевой сдвиг', 'shift', d),
+      F('Результат к концу квартала', 'goal', d),
+      L('Признаки, что получилось', 'criteria', d),
+      F('Если ничего не менять', 'cost_if_nothing', d),
+      F('На что опереться', 'strength_basis', d),
+      F('В этот раз иначе', 'other_approach', d),
+    ];
+  } else if (k === 1) {
+    items = [
+      F('Первый шаг', 'first_step_trigger', d),
+      L('Первый месяц', 'first_month', d),
+      ...stepGroups(d).map(g => ({ kind: 'steps', label: g.when, field: 'steps', value: g.steps })),
+      F('Что будет непривычно', 'comfort', d, { group: 'Подводные камни' }),
+      F('Когда захочется откатиться', 'risk', d, { group: 'Подводные камни' }),
+      F('Как это предупредить', 'control', d, { group: 'Подводные камни' }),
+      F('Если откат случился', 'if_rollback', d, { group: 'Подводные камни' }),
+    ];
+  } else if (k === 2) {
+    const book = (d.books || [])[0];
+    items = [
+      F('Чему учусь', 'learning_goal', d),
+      { kind: 'book', label: 'Книга', field: 'books', value: book ? { t: book.t, d: book.d } : null, exhausted: Boolean(d.reading_status?.exhausted) },
+    ];
+  } else if (k === 3) {
+    items = [L('Вопросы для саморефлексии', 'reflection', d), F('У кого спросить обратную связь', 'feedback_plan', d), F('Когда сверяться', 'review_plan', d)];
+  } else if (k === 4) {
+    items = [F('Что нужно от руководителя', 'manager_need', d)];
+  }
+  return items.filter(it => hasText(it.value));
+}
+
+/** Шаги направления по срокам, без удалённых; index — номер шага в d.steps для операций */
+export function stepGroups(d) {
+  const groups = [];
+  (d?.steps || []).forEach((st, index) => {
+    if (st.removed) return;
+    let g = groups.find(x => x.when === st.when);
+    if (!g) groups.push(g = { when: st.when || 'Срок обсудить', steps: [] });
+    g.steps.push({ index, text: st.text, minutes: st.estimated_minutes ?? null });
+  });
+  return groups;
+}
+export const liveSteps = d => (d?.steps || []).filter(s => !s.removed).length;
+
+/** Раздел «На чём основано» для зоны: гипотеза, опоры с именем материала, альтернатива, связи */
+export function evidence(plan, zone) {
+  const h = zone.hypothesis;
+  if (!h) return null;
+  const mats = new Map((plan.materials || []).map(m => [m.id, m.file_name]));
+  const facts = new Map((plan.facts || []).map(f => [f.id, f]));
+  const supports = (h.supports || []).map(s => {
+    const f = facts.get(s.fact_id);
+    const text = s.text || f?.quote || f?.behavior || '';
+    return { text, source: mats.get(String(s.fact_id || '').split('.')[0]) || '' };
+  }).filter(s => s.text);
+  const links = (h.link_ids || []).map(id => (plan.links || []).find(l => l.id === id)).filter(Boolean).map(l => l.summary).filter(Boolean);
+  const out = { statement: h.statement || '', supports, alternative: h.alternative || '', links };
+  return hasText(out.statement) || supports.length || links.length || hasText(out.alternative) ? out : null;
+}
+
+/** Общие пункты блока «К встрече»: вопросы шлюза и наблюдения, которые стоит проверить */
+export function meetingExtras(plan) {
+  return {
+    questions: (plan?.meeting_questions || []).filter(q => hasText(q.text)).map(q => ({ text: q.text, why: q.why || '' })),
+    guesses: (plan?.guesses || []).filter(g => hasText(g.text)).map(g => ({ text: g.text, missing: g.missing || '' })),
+  };
+}
+
+/** Нагрузка для блока «Практика» */
+export function workloadLine(plan) {
+  const w = plan?.workload;
+  if (!w || !Number.isFinite(w.usable_budget_minutes)) return null;
+  return { peak: w.weekly_peak_minutes || 0, budget: w.usable_budget_minutes, over: (w.weekly_peak_minutes || 0) > w.usable_budget_minutes };
+}
+
+/** Тексты пунктов блока для сравнения «до/после» правки тьютора */
+export function blockTexts(plan, hid, k) {
+  const z = zones(plan).find(x => x.hid === hid);
+  if (!z) return [];
+  return blockItems(plan, z, k).flatMap(it => {
+    if (it.kind === 'steps') return it.value.map(s => ({ key: `step:${s.index}`, label: `${it.label}: действие`, text: s.text, op: { op: 'edit_step', hypothesis_id: hid, index: s.index } }));
+    if (it.kind === 'list') return [{ key: it.field, label: it.label, text: it.value.join('\n'), op: { op: 'set_list', hypothesis_id: hid, field: it.field }, list: true }];
+    if (it.kind === 'field') return [{ key: it.field, label: it.label, text: it.value, op: { op: 'edit_field', hypothesis_id: hid, field: it.field } }];
+    if (it.kind === 'book') return [{ key: 'book', label: it.label, text: it.value.t, readonly: true }];
+    return [];
+  });
+}
+/** Что изменилось в блоке зоны между двумя версиями плана */
+export function changedTexts(before, after, hid, k) {
+  const old = new Map(blockTexts(before, hid, k).map(x => [x.key, x.text]));
+  return blockTexts(after, hid, k).filter(x => old.get(x.key) !== x.text).map(x => ({ ...x, before: old.get(x.key) ?? '' }));
+}
+/** Операция ручной правки пункта: поле, шаг или список (по строкам) */
+export function editOp(base, text) {
+  if (base.op === 'set_list') return { ...base, items: String(text).split('\n').map(s => s.trim()).filter(Boolean) };
+  return { ...base, text: String(text).trim() };
+}
+
+/** Сводка для «Готового ИПР» (R33) */
+export function summary(plan) {
+  const a = plan?.answers || {};
+  const goal = a.goal?.type === 'role' ? QUESTIONS[0][2] : a.goal?.type === 'search' ? QUESTIONS[0][4] : a.goal?.type === 'compare' ? 'Выбрать из вариантов роста' : a.goal?.text || '';
+  const time = TIME_IDS.includes(a.time) ? QUESTIONS[4][2 + TIME_IDS.indexOf(a.time)] : '';
+  return [
+    ['Задачи квартала', (plan?.tasks || []).map(t => t.title).join(', ')],
+    ['Цель', goal],
+    ['Задача', a.priority || ''],
+    ['Сильная сторона', (a.strengths?.own || []).join(', ')],
+    ['Время в неделю', time],
+  ].filter(([, v]) => hasText(v));
+}
