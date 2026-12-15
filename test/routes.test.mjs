@@ -59,5 +59,18 @@ test('R40–R46: маршруты клиента совпадают с марш�
   await api.restore(id, vs[vs.length - 2].version);
   await api.getPlan(id, 'manager').catch(() => {});
   api.clientLog('feedback', { text: 'тест' });
-  assert.ok(seen.length > 10);
+  // остальные методы: маршрут должен существовать (любой ответ, кроме 404)
+  const routeExists = async f => { try { await f(); } catch (e) { assert.notEqual(e.message, 'Нет такого адреса'); } };
+  const cur = (await api.getPlan(id)).plan;
+  await routeExists(() => api.replaceTasks(id, cur.version, ['Квартальная отчётность', 'Найм в команду']));
+  await routeExists(() => api.retryDirections(id));
+  await routeExists(() => api.send(id, 'boss@example.com'));
+  await routeExists(() => api.authConfig());
+  await routeExists(() => api.login('someone@example.com'));
+  await routeExists(() => api.verify('bad-token'));
+  await routeExists(() => api.listPlans());
+  await routeExists(() => api.guest(''));
+  const methods = Object.getOwnPropertyNames(HttpApi.prototype).filter(m => !['constructor', 'setSession', 'req'].includes(m));
+  const called = new Set(seen.map(x => x.replace(/plan_[\w-]+|job_[\w-]+|m\d+$|\/\d+\//g, '*')));
+  assert.ok(methods.length >= 20 && called.size >= 20, `методов ${methods.length}, маршрутов ${called.size}`);
 });
