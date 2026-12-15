@@ -33,7 +33,12 @@ function toLogin() { U.mode = 'login'; U.loginSent = null; dlg.open && dlg.close
 /** Ошибка действия: 401 — вход (E2), 409 при правке — план изменился в другой вкладке (E12) */
 async function fail(e, { editing = false } = {}) {
   if (e?.status === 401) return toLogin();
-  if (editing && e?.status === 409 && U.planId) { toast('План изменился в другой вкладке. Загружаю актуальную версию.'); await reloadPlan().catch(() => {}); render(); return; }
+  if (editing && e?.status === 409 && U.planId) {
+    await reloadPlan().catch(() => {});
+    // 409 бывает и во время сборки: тогда это не другая вкладка, показываем ответ шлюза
+    toast(U.plan?.active_job ? e.message : 'План изменился в другой вкладке. Загружаю актуальную версию.');
+    render(); return;
+  }
   toast(e?.message || 'Что-то пошло не так');
 }
 const saveDraft = () => { if (!U.planId && !api?.demo) store.set('ipr_draft', { ...U.d, files: U.d.files.map(f => ({ name: f.name, kind: f.kind })) }); };
@@ -73,7 +78,8 @@ function render() {
   U.hint = hintFor(key);
   $('.demoTag').hidden = !api?.demo;
   if (U.mode === 'flow') U.reached = Math.max(U.reached, V.stageOf(U.step));
-  $('nav').innerHTML = U.mode === 'flow' ? V.navHTML(V.stageOf(U.step), { reached: U.reached }) : '';
+  // R37: вперёд по пройденным шагам — только в демо; в рабочем режиме будущие шаги недоступны (R1)
+  $('nav').innerHTML = U.mode === 'flow' ? V.navHTML(V.stageOf(U.step), { reached: api?.demo ? U.reached : V.stageOf(U.step) }) : '';
   $('.method').hidden = U.mode !== 'flow';
   const main = $('main');
   if (U.mode === 'boot') main.innerHTML = '<div class=question role=status><span class=cap>ИПР·AI</span><h1>Подключаюсь…</h1><div class=building></div></div>';
