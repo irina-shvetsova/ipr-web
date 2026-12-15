@@ -1,33 +1,34 @@
-// Клиент шлюза и демо-режим без шлюза.
+// Клиент шлюза ipr-core и демо-режим без шлюза (снимки demo/plan_demo.json).
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
 export class HttpApi {
-  constructor(base) {
+  constructor(base, fetchImpl = (...a) => fetch(...a)) {
     this.base = base.replace(/\/$/, '');
+    this.fetch = fetchImpl;
     this.session = null;
     try { this.session = localStorage.getItem('ipr_session'); } catch { /* хранилище недоступно */ }
   }
   setSession(t, persist = true) {
     this.session = t;
     this.temp = !persist;
-    if (!persist) return; // временная сессия (ссылка руководителя) не затирает свою сессию браузера
+    if (!persist) return; // временная сессия руководителя не затирает свою сессию браузера (R5)
     try { t ? localStorage.setItem('ipr_session', t) : localStorage.removeItem('ipr_session'); } catch { /* */ }
   }
   async req(method, path, body) {
     let res;
     try {
-    res = await fetch(this.base + path, {
-      method,
-      signal: AbortSignal.timeout(method === 'GET' || path.startsWith('/auth/') ? 30000 : 240000),
-      headers: { 'Content-Type': 'application/json', ...(this.session ? { Authorization: `Bearer ${this.session}` } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+      res = await this.fetch(this.base + path, {
+        method,
+        signal: AbortSignal.timeout(method === 'GET' || path.startsWith('/auth/') ? 30000 : 240000),
+        headers: { 'Content-Type': 'application/json', ...(this.session ? { Authorization: `Bearer ${this.session}` } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
     } catch (cause) {
-      const e = new Error(cause.name === 'TimeoutError' || cause.name === 'AbortError'
+      const e = new Error(cause?.name === 'TimeoutError' || cause?.name === 'AbortError'
         ? 'Сервер не ответил вовремя. Проверь статус и попробуй ещё раз.'
-        : 'Нет соединения с сервером приложения. Проверь подключение и доступность API.');
-      e.cause = cause; throw e;
+        : 'Нет соединения с сервером приложения. Проверь подключение и попробуй ещё раз.');
+      e.cause = cause; e.timeout = cause?.name === 'TimeoutError' || cause?.name === 'AbortError'; throw e;
     }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) this.setSession(null, !this.temp);
@@ -39,90 +40,131 @@ export class HttpApi {
   login(email) { return this.req('POST', '/auth/login', { email }); }
   async verify(token, persist = true) { const r = await this.req('POST', '/auth/verify', { token }); this.setSession(r.session, persist); return r; }
   listPlans() { return this.req('GET', '/plans'); }
-  createPlan(b) { return this.req('POST', '/plans', b); }
-  upload(planId, name, base64) { return this.req('POST', `/plans/${planId}/materials`, { file_name: name, content_base64: base64 }); }
+  createPlan(body) { return this.req('POST', '/plans', body); }
+  upload(planId, name, base64, typeHint) { return this.req('POST', `/plans/${planId}/materials`, { file_name: name, content_base64: base64, ...(typeHint ? { type_hint: typeHint } : {}) }); }
+  deleteMaterial(planId, mid) { return this.req('DELETE', `/plans/${planId}/materials/${encodeURIComponent(mid)}`); }
+  saveProfile(planId, patch) { return this.req('PUT', `/plans/${planId}/profile`, patch); }
+  setAnswer(planId, key, value) { return this.req('PUT', `/plans/${planId}/answers/${key}`, { value }); }
+  replaceTasks(planId, version, tasks) { return this.req('PUT', `/plans/${planId}/tasks`, { version, tasks }); }
   build(planId) { return this.req('POST', `/plans/${planId}/build`); }
   job(jobId) { return this.req('GET', `/jobs/${jobId}`); }
   saveClarifications(planId, version, answers) { return this.req('PUT', `/plans/${planId}/clarifications`, { version, answers }); }
   submitClarifications(planId, version, answers) { return this.req('POST', `/plans/${planId}/clarifications`, { version, answers }); }
-  replaceTasks(planId, version, tasks) { return this.req('PUT', `/plans/${planId}/tasks`, { version, tasks }); }
   retryDirections(planId) { return this.req('POST', `/plans/${planId}/retry-directions`); }
   getPlan(planId, view) { return this.req('GET', `/plans/${planId}${view ? `?view=${view}` : ''}`); }
   ops(planId, ops, label) { return this.req('POST', `/plans/${planId}/ops`, { ops, label }); }
+  /** target нужен только демо: шлюз получает контекст в тексте сообщения */
   tutor(planId, message) { return this.req('POST', `/plans/${planId}/tutor`, { message }); }
   versions(planId) { return this.req('GET', `/plans/${planId}/versions`); }
   restore(planId, v) { return this.req('POST', `/plans/${planId}/versions/${v}/restore`); }
   send(planId, email) { return this.req('POST', `/plans/${planId}/send`, { manager_email: email }); }
-  /** Событие в журнал: не ждёт ответа и никогда не бросает ошибку */
+  /** Событие в журнал: не ждёт ответа и никогда не бросает ошибку (R6) */
   clientLog(kind, data = {}) {
     try {
-      fetch(this.base + '/client-log', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(this.session ? { Authorization: `Bearer ${this.session}` } : {}) }, body: JSON.stringify({ kind, ...data }) }).catch(() => {});
+      this.fetch(this.base + '/client-log', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(this.session ? { Authorization: `Bearer ${this.session}` } : {}) }, body: JSON.stringify({ kind, ...data }) })?.catch?.(() => {});
     } catch { /* журнал не должен мешать работе */ }
   }
 }
 
-/** Демо без шлюза: снимки, посчитанные движком правил заранее (demo/plan_demo.json) */
+const BINARY = /\.(pdf|docx?|xlsx?|jpe?g|png)$/i;
+const SHORT = t => { const s = String(t || '').split(/(?<=[.!?])\s+/)[0]; return s.length < String(t || '').length ? s : String(t || '').slice(0, Math.max(40, Math.round(String(t || '').length * 0.6))).replace(/\s+\S*$/, '') + '.'; };
+
+/**
+ * Демо без шлюза (R36–R39): ни одного запроса к API. План всегда из снимка,
+ * правки текста применяются к копии в памяти, чат отвечает тремя заготовками.
+ */
 export class DemoApi {
-  constructor(url = 'demo/plan_demo.json') { this.url = url; this.demo = true; this.session = 'demo'; this.versionsList = []; }
-  async load() { if (!this.snap) this.snap = await (await fetch(this.url)).json(); }
+  constructor(url = 'demo/plan_demo.json', fetchImpl = (...a) => fetch(...a)) { this.url = url; this.fetch = fetchImpl; this.demo = true; this.session = 'demo'; this.list = []; }
+  async load() { if (!this.snap) this.snap = await (await this.fetch(this.url)).json(); return this.snap; }
   setSession() {}
   async authConfig() { return { mode: 'demo' }; }
   clientLog() {}
-  async login() { return { ok: true }; }
-  async verify() { return { email: 'demo' }; }
-  async listPlans() { return { plans: this.state ? [{ plan_id: 'demo', role: 'owner', version: this.state.version, name: this.state.profile.name }] : [] }; }
-  async createPlan(b) {
+  async listPlans() { return { plans: this.state ? [{ plan_id: 'demo', role: 'owner', version: this.state.version, name: this.state.profile?.name }] : [] }; }
+  async createPlan(body) {
     await this.load();
-    this.profile = b.profile;
-    return { plan: { plan_id: 'demo', version: 0, profile: b.profile } };
+    this.state = { ...clone(this.snap.created), profile: { ...this.snap.created.profile, ...body.profile } };
+    this.files = [];
+    return { plan: this.state };
   }
-  async upload(planId, name) { return { material: { id: 'm', file_name: name, readable: !/\.(pdf|docx?|xlsx?|jpe?g|png)$/i.test(name), reason: 'В демо читаются только текстовые файлы' } }; }
-  async build() {
-    await this.load();
-    this.jobStart = Date.now();
-    return { job_id: 'demo-job' };
+  async upload(planId, name) {
+    const id = `m${this.files.length + 1}`;
+    const readable = !BINARY.test(name);
+    this.files.push({ id, file_name: name, readable, reason: readable ? null : 'Формат пока не читается. В демо подойдут текстовые файлы.' });
+    return { material: this.files.at(-1) };
   }
+  async deleteMaterial(planId, mid) { this.files = (this.files || []).filter(f => f.id !== mid); return { ok: true, plan: this.state }; }
+  async saveProfile() { return { plan: this.state }; }
+  async setAnswer() { return { plan: this.state, changes: [] }; }
+  async replaceTasks() { return { plan: this.state, changes: [] }; }
+  async build() { await this.load(); return this.startJob('clarify'); }
+  async submitClarifications() { return this.startJob('finalize'); }
+  async saveClarifications() { return { ok: true }; }
+  async retryDirections() { return this.startJob('finalize'); }
+  startJob(phase) { this.job0 = { phase, t: Date.now() }; return { job_id: `demo-${phase}` }; }
   async job() {
-    const labels = ['Читаю: отчёт 360', 'Читаю: заметки', 'Читаю: прошлый план', 'Читаю: описание должности', 'Ищу связи между документами и собираю объяснения', 'Выбираю главное и что пока не трогать', 'Пишу направления и вопросы к встрече', 'Проверяю текст'];
-    const i = Math.floor((Date.now() - this.jobStart) / 550);
-    if (i >= labels.length) {
-      if (!this.state) this.commit(clone(this.snap.base), 'первый черновик');
-      return { job: { status: 'done', steps: labels, current: labels.length } };
-    }
-    return { job: { status: 'running', steps: labels, current: i } };
+    const { phase, t } = this.job0;
+    const steps = this.snap.steps[phase];
+    const i = Math.floor((Date.now() - t) / 700);
+    if (i < steps.length) return { job: { status: 'running', steps, current: i } };
+    if (this.state?.build_status !== (phase === 'clarify' ? 'needs_clarification' : 'ready')) this.commit(clone(phase === 'clarify' ? this.snap.clarify : this.snap.ready), phase === 'clarify' ? 'уточняющие вопросы' : 'первый черновик');
+    return { job: { status: phase === 'clarify' ? 'needs_clarification' : 'done', steps, current: steps.length } };
   }
   commit(state, label) {
-    state.version = this.versionsList.length + 1;
-    this.versionsList.push({ version: state.version, label, created_at: new Date().toISOString(), state: clone(state) });
+    state.version = this.list.length + 1;
+    this.list.push({ version: state.version, label, created_at: new Date().toISOString(), state: clone(state) });
     this.state = state;
+    return { plan: this.state, changes: [] };
   }
   async getPlan(planId, view) {
     await this.load();
-    if (view === 'manager') return { plan: this.snap.manager.state, view: 'manager', hidden: this.snap.manager.hidden };
-    return { plan: this.state, view: 'owner' };
+    if (view === 'manager') return { plan: clone(this.snap.manager.state), view: 'manager', hidden: this.snap.manager.hidden };
+    return { plan: this.state, view: 'owner', uploaded_materials: this.files || [] };
   }
   async ops(planId, ops, label) {
-    const before = this.state;
-    let next = clone(before);
-    let note = null;
+    const s = clone(this.state);
+    const dir = hid => s.directions.find(d => d.hypothesis_id === hid);
+    let applied = 0;
     for (const op of ops) {
-      if (op.op === 'set_answer' && op.key === 'time') next = { ...clone(this.snap.variants[`time:${op.value}`]), answers: { ...next.answers, time: op.value }, compact: next.compact };
-      else if (op.op === 'set_answer') next.answers[op.key] = op.value;
-      else if (op.op === 'set_compact') next.compact = op.value;
-      else note = 'В демо без шлюза эта правка не пересобирает план. На локальном шлюзе или в облаке работает полностью.';
+      const d = op.hypothesis_id ? dir(op.hypothesis_id) : null;
+      if (op.op === 'edit_field' && d) { d[op.field] = op.text; applied++; }
+      else if (op.op === 'set_list' && d) { d[op.field] = op.items; applied++; }
+      else if (op.op === 'edit_step' && d?.steps[op.index]) { d.steps[op.index].text = op.text; applied++; }
+      else if (op.op === 'estimate_step' && d?.steps[op.index]) { d.steps[op.index].estimated_minutes = op.minutes; applied++; }
+      else if (op.op === 'add_step' && d) { d.steps.push({ when: op.when || 'Срок обсудить', text: op.text, estimated_minutes: 15 }); applied++; }
+      else if (op.op === 'remove_step' && d?.steps[op.index]) { d.steps[op.index].removed = true; applied++; }
+      else if (op.op === 'next_book' && this.snap.variants[`next_book:${op.hypothesis_id}`]) { return this.commit(clone(this.snap.variants[`next_book:${op.hypothesis_id}`]), label || 'другая книга'); }
+      else if (op.op === 'remove_book' && d) { d.books = []; applied++; }
     }
-    const changes = before.selected.join() !== next.selected.join() ? [{ text: 'направления', anchor: 's3' }] : [];
-    this.commit(next, label || 'правка');
-    return { plan: this.state, changes, note };
+    if (!applied) { const e = new Error('В демо зоны и состав плана не меняются. На рабочем сервисе эта правка пересоберёт план.'); e.status = 400; throw e; }
+    return this.commit(s, label || 'правка');
   }
-  async replaceTasks() { throw new Error('Редактирование задач доступно в рабочем сервисе. Демоверсия показывает заранее подготовленный план.'); }
-  async tutor(planId, message) {
-    if (/короче|сократи/i.test(message)) { const r = await this.ops(planId, [{ op: 'set_compact', value: true }], 'короче'); return { ...r, reply: 'Сделал документ короче: подробности свёрнуты.' }; }
-    if (/подробн|полност/i.test(message)) { const r = await this.ops(planId, [{ op: 'set_compact', value: false }], 'подробнее'); return { ...r, reply: 'Вернул полный документ.' }; }
-    return { plan: this.state, changes: [], reply: 'В демо тьютор понимает только «сделай короче» и «подробнее». С шлюзом он переносит и убирает шаги, добавляет свои действия и объясняет выбор.' };
+  /** Заготовки чата (R39). target: { hid, base } — пункт, из которого открыт чат */
+  async tutor(planId, message, target = null) {
+    const m = String(message).toLowerCase();
+    if (/меньше времени|30 минут|сократи практик|уложить в 15/.test(m)) {
+      const v = clone(this.snap.variants['time:1']);
+      for (const d of v.directions) { const cur = this.state.directions.find(x => x.hypothesis_id === d.hypothesis_id); if (cur) { d.books = cur.books; d.reading_status = cur.reading_status; } } // книга не зависит от времени
+      return { ...this.commit(v, 'правка через тьютора'), reply: 'Сократил практику под бюджет «до 1 часа в неделю»: действия стали короче, лишнее убрано.' };
+    }
+    if (/другая книга|друг.* книг|замени.* книг/.test(m)) {
+      const hid = target?.hid || this.state.selected[0];
+      const v = this.snap.variants[`next_book:${hid}`];
+      if (v) return { ...this.commit(clone(v), 'правка через тьютора'), reply: 'Подобрал другую книгу из каталога для этой зоны.' };
+    }
+    if (/короч|сократ|упрост/.test(m)) {
+      const s = clone(this.state);
+      const hid = target?.hid || s.selected[0];
+      const d = s.directions.find(x => x.hypothesis_id === hid);
+      const base = target?.base || { op: 'edit_field', field: 'first_step_trigger' };
+      if (d && base.op === 'edit_step' && d.steps[base.index]) d.steps[base.index].text = SHORT(d.steps[base.index].text);
+      else if (d && base.op === 'set_list' && Array.isArray(d[base.field])) d[base.field] = d[base.field].slice(0, 2);
+      else if (d && typeof d[base.field] === 'string') d[base.field] = SHORT(d[base.field]);
+      return { ...this.commit(s, 'правка через тьютора'), reply: 'Сделал формулировку короче, смысл сохранил.' };
+    }
+    return { plan: this.state, changes: [], reply: 'В демо доступны примеры ниже.', demo_examples: true };
   }
-  async versions() { return { versions: this.versionsList.map(({ state, ...v }) => v) }; }
-  async restore(planId, v) { const ver = this.versionsList.find(x => x.version === Number(v)); this.commit(clone(ver.state), `возврат к версии ${v}`); return { plan: this.state, changes: [] }; }
+  async versions() { return { versions: this.list.map(({ state, ...v }) => v) }; }
+  async restore(planId, v) { const ver = this.list.find(x => x.version === Number(v)); return this.commit(clone(ver.state), `возврат к версии ${v}`); }
   async send() { return { ok: true, demo: true }; }
 }
-
+export const DEMO_CHAT = ['Сделай короче', 'Меньше времени на практику', 'Другая книга'];
