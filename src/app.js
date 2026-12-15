@@ -19,7 +19,7 @@ let api = null;
 const U = {
   mode: 'boot', step: 'data', k: 0, qi: 0, ci: 0, d: emptyDraft(), plan: null, planId: null, uploaded: [], job: null, jobId: null,
   phase: 'clarify', clar: {}, clarSaved: '', zoneBusy: new Set(), msgs: [], plans: [], auth: null, loginSent: null,
-  hintsOff: false, hintsSeen: {}, hintsText: {}, err: '', bad: null, chain: null, chainError: null, pollError: null, mvPlan: null, hint: '',
+  hintsOff: false, hintsSeen: {}, hintsText: {}, err: '', tooBig: [], reached: 0, bad: null, chain: null, chainError: null, pollError: null, mvPlan: null, hint: '',
 };
 let pollToken = 0, lastKey = '';
 
@@ -27,6 +27,8 @@ let pollToken = 0, lastKey = '';
 
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 4200); }
+/** E6: файл больше 10 МБ — подпись у файла в списке материалов «Мои данные» */
+function tooBig(name) { if (!U.tooBig.includes(name)) U.tooBig.push(name); toast(`${name}: файл больше 10 МБ`); }
 function toLogin() { U.mode = 'login'; U.loginSent = null; dlg.open && dlg.close(); render(); }
 /** Ошибка действия: 401 — вход (E2), 409 при правке — план изменился в другой вкладке (E12) */
 async function fail(e, { editing = false } = {}) {
@@ -70,7 +72,8 @@ function render() {
   const key = screenKey();
   U.hint = hintFor(key);
   $('.demoTag').hidden = !api?.demo;
-  $('nav').innerHTML = U.mode === 'flow' ? V.navHTML(V.stageOf(U.step)) : '';
+  if (U.mode === 'flow') U.reached = Math.max(U.reached, V.stageOf(U.step));
+  $('nav').innerHTML = U.mode === 'flow' ? V.navHTML(V.stageOf(U.step), { reached: U.reached }) : '';
   $('.method').hidden = U.mode !== 'flow';
   const main = $('main');
   if (U.mode === 'boot') main.innerHTML = '<div class=question role=status><span class=cap>ИПР·AI</span><h1>Подключаюсь…</h1><div class=building></div></div>';
@@ -180,7 +183,7 @@ async function startDemo() {
     U.hintsText = await (await fetch('demo/hints.json')).json().catch(() => ({}));
     const c = snap.context;
     U.d = { ...emptyDraft(), name: c.name, role: c.role, tasks: [...c.tasks], story: c.story, choice: [...c.choice], own: [...c.own], files: c.files.map(name => ({ name, kind: M.guessKind(name), b64: '' })) };
-    Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, chain: null, msgs: [], hintsOff: false, hintsSeen: {} });
+    Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, chain: null, msgs: [], hintsOff: false, hintsSeen: {}, tooBig: [], reached: 0 });
   } catch (e) { U.bootError = `Демо не загрузилось: ${e.message}`; U.mode = 'login'; }
   render();
 }
@@ -195,7 +198,7 @@ async function openPlan(id, { quiet = false } = {}) {
     if (!quiet) toast(e.message);
     return false;
   }
-  Object.assign(U, { mode: 'flow', msgs: [], chain: null, chainError: null, pollError: null, job: null, zoneBusy: new Set() });
+  Object.assign(U, { mode: 'flow', msgs: [], chain: null, chainError: null, pollError: null, job: null, zoneBusy: new Set(), tooBig: [], reached: 0 });
   setPlan(r.plan, r.uploaded_materials);
   draftFromPlan(r.plan);
   if (r.plan.active_job) {
@@ -207,6 +210,13 @@ async function openPlan(id, { quiet = false } = {}) {
   }
   goForPlan();
   return true;
+}
+/** Шаг устарел после правки данных (план ушёл в materials_changed и т. п.): перейти на шаг по состоянию плана */
+function syncStep() {
+  const want = M.stepFor(U.plan);
+  const cur = U.step === 'final' ? 'work' : U.step;
+  if (U.plan?.build_status && ['clarify', 'work', 'final'].includes(U.step) && want !== cur) return goForPlan();
+  render();
 }
 function goForPlan() {
   const p = U.plan;
@@ -245,6 +255,7 @@ function nextQuestion() {
   if (!M.answered(i, U.d.choice, U.d.own)) { $('.err').textContent = 'Выбери ответ или добавь свой вариант.'; return; }
   saveDraft();
   if (i < 4) { U.qi++; render(); return; }
+  if (api.demo && U.planId) { U.step = 'work'; U.k = 0; render(); return; } // R37: в демо план всегда из снимка, повторной сборки нет
   if (!U.chain) U.chain = { planId: null, done: 0, built: false };
   runChain();
 }
@@ -263,10 +274,12 @@ async function runChain() {
     for (; c.done < items.length; c.done++) {
       const it = items[c.done];
       try { await api.upload(c.planId, it.name, it.b64, it.type); }
-      catch (e) { if (e.status === 413) { toast(`${it.name}: файл больше 10 МБ`); continue; } throw e; }
+      catch (e) { if (e.status === 413) { tooBig(it.name); continue; } throw e; }
     }
     if (!c.built) {
-      const b = await api.build(c.planId);
+      let b;
+      try { b = await api.build(c.planId); }
+      catch (e) { if (await resumeJob(e)) { c.built = true; store.set('ipr_draft', null); return; } throw e; }
       c.built = true; store.set('ipr_draft', null);
       await reloadPlan().catch(() => {});
       return poll(b.job_id);
@@ -275,6 +288,15 @@ async function runChain() {
     if (e.status === 401) return toLogin();
     U.chainError = e.message; U.step = 'build'; render();
   }
+}
+
+/** E1: запрос оборвался (таймаут или обрыв связи) или сборка уже идёт (409) — продолжить опрос задачи на сервере */
+async function resumeJob(e) {
+  if (!U.planId || !(e?.timeout || e?.cause || e?.status === 409)) return false;
+  try { await reloadPlan(); } catch { return false; }
+  if (!U.plan.active_job) return false;
+  poll(U.plan.active_job);
+  return true;
 }
 
 async function poll(jobId) {
@@ -311,13 +333,14 @@ async function rebuild() {
     U.phase = 'clarify';
     const b = await api.build(U.planId);
     poll(b.job_id);
-  } catch (e) { fail(e, { editing: true }); }
+  } catch (e) { if (!(await resumeJob(e))) fail(e, { editing: true }); }
 }
 
 // ---------------------------------------------------------------- открытые вопросы (R16, R17)
 
 let clarT;
 function saveClar() {
+  if (!U.plan?.clarifications?.questions?.length) return;
   store.set(`ipr_clar_${U.planId}_${U.plan.version}`, U.clar);
   clearTimeout(clarT);
   clarT = setTimeout(async () => {
@@ -328,19 +351,21 @@ function saveClar() {
   }, 800);
 }
 async function clarAdvance(skip) {
-  const qs = U.plan.clarifications.questions, q = qs[U.ci];
+  const qs = U.plan.clarifications?.questions || [], q = qs[U.ci];
+  if (!q) return syncStep();
   if (!skip && !U.clar[q.id]?.trim()) { $('.err').textContent = 'Напиши ответ или нажми «Пропустить».'; return; }
   if (U.ci < qs.length - 1) { U.ci++; render(); return; }
   submitClar();
 }
 async function submitClar() {
   // «Пропустить» = «Не знаю»: шлюз принимает такой ответ и не делает из него факт
+  if (!U.plan.clarifications?.questions?.length) return syncStep();
   const answers = Object.fromEntries(U.plan.clarifications.questions.map(q => [q.id, U.clar[q.id]?.trim() || 'Не знаю']));
   try {
     const r = await api.submitClarifications(U.planId, U.plan.version, answers);
     U.phase = 'finalize';
     poll(r.job_id);
-  } catch (e) { fail(e, { editing: true }); }
+  } catch (e) { if (await resumeJob(e)) { U.phase = 'finalize'; return; } fail(e, { editing: true }); }
 }
 
 // ---------------------------------------------------------------- правки плана
@@ -621,7 +646,7 @@ function dataDialog() {
   const extra = [], localFiles = d.files.slice();
   modal('Мои данные', `<p>Исправь данные или добавь новые. После сохранения ты вернёшься к этому же шагу.</p>
 <form id=editData><label for=who>Имя</label><input id=who value="${esc(d.name)}"><label for=job>Роль</label><input id=job value="${esc(d.role)}">
-<label for=quarter>Задачи квартала · по одной на строку</label><textarea id=quarter rows=3>${esc(d.tasks.join('\n'))}</textarea><label for=tasks>Какую рабочую ситуацию сейчас важнее всего изменить?</label><textarea id=tasks rows=4>${esc(d.story)}</textarea>
+<label for=quarter>Задачи квартала · по одной на строку</label>${canAnswers ? '' : '<p class=hint>Задачи можно изменить после сборки плана.</p>'}<textarea id=quarter rows=3 ${canAnswers ? '' : 'disabled'}>${esc(d.tasks.join('\n'))}</textarea><label for=tasks>Какую рабочую ситуацию сейчас важнее всего изменить?</label><textarea id=tasks rows=4>${esc(d.story)}</textarea>
 <h3>Материалы</h3><div id=listFiles></div><input type=file id=extras accept=".pdf,.doc,.docx,.txt,.md,.csv,.xlsx" multiple style="display:none"><button type=button class=link id=attach>+ Добавить файлы</button>
 <h3>Дополнительные сведения</h3><div id=noteList></div><button type=button class=link id=more>+ Добавить уточнение</button>
 ${d.choice.some(x => x >= 0) ? `<h3>Ответы на вопросы</h3>${canAnswers ? '' : '<p class=hint>Ответы на пять вопросов можно изменить после сборки плана.</p>'}<fieldset ${canAnswers ? '' : 'disabled'}>${V.answerFieldsHTML(d)}</fieldset>` : ''}
@@ -632,12 +657,14 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
   const list = () => {
     const up = (p ? U.uploaded.filter(m => m.id !== 'm0') : []).map(m => `<div class=row><span>${esc(m.file_name)}${m.readable === false ? `<small class=reason>${esc(m.reason || 'Файл не читается')}</small>` : ''}</span><button type=button class=link data-del="${esc(m.id)}">Убрать</button></div>`);
     const loc = (p ? extra : localFiles).map((f, i) => `<div class=row><span>${esc(f.name)}${p ? ' <small>будет загружен</small>' : f.lost ? ' <small class=lost>добавь файл заново</small>' : ''}</span><button type=button class=link data-loc="${i}">Убрать</button></div>`);
-    $('#listFiles').innerHTML = [...up, ...loc].join('') || '<p class=hint>Материалов нет.</p>';
+    const big = (p ? U.tooBig : []).map((n, i) => `<div class=row><span>${esc(n)}<small class=lost>Файл больше 10 МБ</small></span><button type=button class=link data-big="${i}">Убрать</button></div>`);
+    $('#listFiles').innerHTML = [...up, ...big, ...loc].join('') || '<p class=hint>Материалов нет.</p>';
+    $$('[data-big]').forEach(b => { b.onclick = () => { U.tooBig.splice(+b.dataset.big, 1); list(); }; });
     $$('[data-loc]').forEach(b => { b.onclick = () => { (p ? extra : localFiles).splice(+b.dataset.loc, 1); list(); }; });
     $$('[data-del]').forEach(b => {
       b.onclick = async () => {
         if (!confirm('Убрать файл? План нужно будет пересобрать.')) return;
-        try { await api.deleteMaterial(U.planId, b.dataset.del); await reloadPlan(); list(); render(); }
+        try { await api.deleteMaterial(U.planId, b.dataset.del); await reloadPlan(); list(); syncStep(); }
         catch (e) { $('#editData .err').textContent = e.message; }
       };
     });
@@ -673,32 +700,34 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
       if (name !== d.name) patch.name = name;
       if (role !== d.role) patch.role = role;
       if (story !== d.story) patch.story = story;
+      const tasksChanged = canAnswers && tasks.join('\n') !== d.tasks.join('\n');
+      // Новые задачи пересобирают направления, а данные и материалы переводят план в «Данные изменились»: вместе их не сохранить
+      if (tasksChanged && (Object.keys(patch).length || extra.length || notes.length)) {
+        btn.disabled = false; btn.textContent = 'Сохранить изменения';
+        return err('Задачи квартала пересобирают план. Сохрани их отдельно от других изменений.');
+      }
+      // Ответы и задачи шлюз принимает только у собранного плана, поэтому они идут первыми
+      let jobId = null;
+      if (canAnswers) {
+        for (let i = 0; i < 5; i++) {
+          const a = M.answerValue(i, choice, own), b = M.answerValue(i, d.choice, d.own);
+          if (a !== undefined && JSON.stringify(a) !== JSON.stringify(b)) { const r = await api.setAnswer(U.planId, M.ANSWER_KEYS[i], a); setPlan(r.plan); }
+        }
+        if (tasksChanged) { const r = await api.replaceTasks(U.planId, U.plan.version, tasks); jobId = r.job_id || null; }
+      }
       if (Object.keys(patch).length) await api.saveProfile(U.planId, patch);
-      for (const f of extra) { try { await api.upload(U.planId, f.name, f.b64 || '', undefined); } catch (x) { if (x.status === 413) toast(`${f.name}: файл больше 10 МБ`); else throw x; } }
+      for (const f of extra) { try { await api.upload(U.planId, f.name, f.b64 || '', undefined); } catch (x) { if (x.status === 413) tooBig(f.name); else throw x; } }
       for (const t of notes) await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, b64text(t), 'other');
       if (canClar && qs.length) {
         const ans = { ...U.clar }; qs.forEach(q => { const el = $('#x_' + q.id); if (el) ans[q.id] = el.value; });
         await reloadPlan();
         if (['needs_clarification', 'needs_more_evidence'].includes(U.plan.build_status)) { U.clar = ans; await api.saveClarifications(U.planId, U.plan.version, ans); }
       }
-      let jobId = null;
-      if (canAnswers) {
-        await reloadPlan();
-        for (let i = 0; i < 5; i++) {
-          const a = M.answerValue(i, choice, own), b = M.answerValue(i, d.choice, d.own);
-          if (a !== undefined && JSON.stringify(a) !== JSON.stringify(b) && ['ready', 'partial'].includes(U.plan.build_status)) {
-            const r = await api.setAnswer(U.planId, M.ANSWER_KEYS[i], a); setPlan(r.plan);
-          }
-        }
-        if (tasks.join('\n') !== d.tasks.join('\n') && ['ready', 'partial'].includes(U.plan.build_status)) {
-          const r = await api.replaceTasks(U.planId, U.plan.version, tasks); jobId = r.job_id || null;
-        }
-      }
       await reloadPlan();
       draftFromPlan(U.plan);
       closeModal();
       if (jobId) { U.phase = 'finalize'; poll(jobId); return; }
-      if (U.step === 'work' || U.step === 'final' || U.step === 'clarify') render();
+      if (['work', 'final', 'clarify'].includes(U.step)) syncStep();
     } catch (x) {
       btn.disabled = false; btn.textContent = 'Сохранить изменения';
       if (x.status === 401) return toLogin();
@@ -763,14 +792,14 @@ const ACT = {
   },
   guest: async () => { try { await api.guest($('#code').value.trim()); await afterLogin(); } catch (e) { $('main .err').textContent = e.message; } },
   relogin: () => { U.loginSent = null; render(); },
-  'new-plan': () => { ++pollToken; Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, uploaded: [], chain: null, chainError: null, msgs: [], d: loadDraft() || emptyDraft() }); store.set('ipr_last_plan', null); render(); },
+  'new-plan': () => { ++pollToken; Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, uploaded: [], chain: null, chainError: null, msgs: [], tooBig: [], reached: 0, d: loadDraft() || emptyDraft() }); store.set('ipr_last_plan', null); render(); },
   'open-plan': b => openPlan(b.dataset.id),
   'open-manager': b => openManager(b.dataset.id),
   'manager-back': () => { U.mode = 'flow'; render(); },
   nav: b => {
     const s = +b.dataset.stage;
-    if (U.planId && s < 2) return dataDialog();
-    U.step = ['data', 'q', 'work'][s]; if (s === 2) U.k = 0; render();
+    if (U.planId && s < 2 && !api.demo) return dataDialog();
+    U.step = ['data', 'q', 'work', 'final'][s]; if (s === 1) U.qi = 0; if (s === 2) U.k = 0; render();
   },
   data: () => dataDialog(),
   'pick-files': () => $('#file').click(),

@@ -41,3 +41,14 @@ test('шаг 3: правка пунктов есть, у шагов практи
   assert.ok(html.includes('data-step="0"'));
   assert.ok(html.includes('Подводные камни'));
 });
+
+test('R37: шаги до самого дальнего пройденного кликабельны, даже если вернулись назад', () => {
+  const html = V.navHTML(0, { reached: 3 });
+  for (const s of [1, 2, 3]) assert.ok(html.includes(`data-stage="${s}"`), `шаг ${s}`);
+  assert.ok(!V.navHTML(1).includes('data-stage="2"'));
+});
+
+test('R20/R3: экран уточнений без вопросов не падает и предлагает пересборку', () => {
+  const html = V.clarifyHTML({ plan: { build_status: 'materials_changed', clarifications: null }, ci: 0, clar: {}, hint: '' });
+  assert.ok(html.includes('data-act="rebuild"'));
+});

@@ -14,8 +14,9 @@ export const ICON = {
 /** Стадия навигации по шагу */
 export const stageOf = step => ({ data: 0, q: 1, build: 1, clarify: 1, chain: 1, work: 2, final: 3 })[step] ?? 0;
 
-export function navHTML(stage, { locked = false } = {}) {
-  return STAGES.map((x, i) => (i ? '<i></i>' : '') + (i < stage && !locked
+/** reached — самый дальний пройденный шаг: по нему можно вернуться вперёд (R37) */
+export function navHTML(stage, { locked = false, reached = stage } = {}) {
+  return STAGES.map((x, i) => (i ? '<i></i>' : '') + (i !== stage && i <= Math.max(stage, reached) && !locked
     ? `<button class=passed data-act="nav" data-stage="${i}"><span>✓</span>${x}</button>`
     : i === stage ? `<button class=active aria-current=step><span>${n2(i)}</span>${x}</button>` : `<button disabled><span>${n2(i)}</span>${x}</button>`)).join('');
 }
@@ -101,6 +102,7 @@ export function clarifyHTML(U) {
     return `<div class=question role=alert>${U.hint}<div class=tools><span class=cap>Уточнения</span>${dataButton()}</div><h1 tabindex=-1>Нужно больше данных</h1><p>${esc(c.message || 'Пока не удалось выбрать обоснованный фокус.')}</p><div class=actions><span></span><button class=btn data-act="data">Добавить материалы →</button></div></div>`;
   }
   const qs = c.questions || [];
+  if (!qs.length) return `<div class=question role=status>${U.hint}<span class=cap>Уточнения</span><h1 tabindex=-1>Вопросов больше нет</h1><p>Данные изменились, план нужно пересобрать.</p><div class=actions><span></span><button class=btn data-act="rebuild">Пересобрать план →</button></div></div>`;
   const i = Math.min(U.ci, qs.length - 1), q = qs[i];
   const val = U.clar[q.id] || '';
   const has360 = (U.uploaded || []).some(m => m.type_hint === '360' && m.readable) || (p.materials || []).some(m => m.type === '360' && m.status !== 'unreadable');
