@@ -1,6 +1,6 @@
 // Страница «Аналитика для HR» (specs/hr-dashboard.md R13–R21). Разметка и поведение — по макету update/IPR-HR-v2.html.
 import { HttpApi } from './api.js?v=v11.5';
-import * as H from './hr-model.js?v=hr1';
+import * as H from './hr-model.js?v=hr2';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -24,13 +24,45 @@ function fatal(title, text, back = true) {
   $('#app').innerHTML = `<div class=title><h1>${esc(title)}</h1></div><p>${esc(text)}</p>${back ? '<p style="margin-top:18px"><a href="./" class=reset>К моим планам</a></p>' : ''}`;
 }
 
+// Пока на сайте нет входа по почте (гостевой режим), HR входит по коду из HR_CODES. Сессия HR хранится только во вкладке:
+// гостевая сессия сотрудника в localStorage (с его планами) не затирается
+const HR_KEY = 'ipr_hr_session';
+let guestMode = null;
+try { const t = sessionStorage.getItem(HR_KEY); if (t && api) api.setSession(t, false); } catch { /* хранилище недоступно */ }
+
+async function isGuestMode() {
+  if (guestMode === null) guestMode = await api.authConfig().then(c => c.mode === 'guest').catch(() => false);
+  return guestMode;
+}
+function codeForm(title, text) {
+  $('#help').hidden = true;
+  $('#app').innerHTML = `<div class=title><h1>${esc(title)}</h1></div><p>${esc(text)}</p>
+    <form id=codeForm class=codeForm><label for=hrCode>Код доступа HR</label><input id=hrCode autocomplete=off required minlength=12><button class=reset>Войти</button><p class=err role=alert></p></form>`;
+  $('#hrCode').focus();
+  $('#codeForm').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await api.req('POST', '/auth/guest', { code: $('#hrCode').value.trim() });
+      if (!r.hr) { $('#codeForm .err').textContent = 'Код не подходит. Проверь его или попроси новый у администратора.'; return; }
+      api.setSession(r.session, false);
+      try { sessionStorage.setItem(HR_KEY, r.session); } catch { /* */ }
+      $('#app').innerHTML = '<p role=status>Загружаю данные…</p>';
+      load();
+    } catch (err) { $('#codeForm .err').textContent = err.message; }
+  };
+}
+async function noAccess(title, text) {
+  if (await isGuestMode()) return codeForm('Вход для HR', 'Введи код доступа, который выдал администратор.');
+  return fatal(title, text);
+}
+
 async function load(quarter) {
   if (!api) return fatal('Аналитика недоступна', 'Страница работает только с сервером приложения.');
-  if (!api.session) return fatal('Нужно войти', 'Войди по рабочей почте на главной странице и вернись сюда.');
+  if (!api.session) return noAccess('Нужно войти', 'Войди по рабочей почте на главной странице и вернись сюда.');
   try { data = await api.hrPlans(quarter); }
   catch (e) {
-    if (e.status === 401) return fatal('Нужно войти', 'Сессия закончилась. Войди по рабочей почте на главной странице.');
-    if (e.status === 403) return fatal('Нет доступа к аналитике', 'Эта страница доступна только сотрудникам HR из списка.'); // E7
+    if (e.status === 401) { try { sessionStorage.removeItem(HR_KEY); } catch { /* */ } return noAccess('Нужно войти', 'Сессия закончилась. Войди по рабочей почте на главной странице.'); }
+    if (e.status === 403) return noAccess('Нет доступа к аналитике', 'Эта страница доступна только сотрудникам HR из списка.'); // E7
     return fatal('Не удалось загрузить данные', e.message);
   }
   if (!$('#kpis')) frame();
