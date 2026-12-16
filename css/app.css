@@ -386,3 +386,7 @@ h1[tabindex="-1"]:focus{outline:none}
   .page h2,.page h3,.docSec,.tlHead,.tile b{break-after:avoid}.stepCard,.tileCell,.tlBand,.pairs,.loadBar{break-inside:avoid}
   .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.tlGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* обязательные поля и строки «Мои планы» */
+.req{color:#b42318;font-weight:500;margin-left:3px}
+.myPlans{font-size:14px;white-space:nowrap}
+.planRow .planName{display:flex;flex-direction:column;gap:3px;min-width:0}.planRow small{font-size:13px;overflow-wrap:anywhere}

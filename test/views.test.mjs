@@ -152,3 +152,20 @@ test('R20/R3: экран уточнений без вопросов не пад�
   const html = V.clarifyHTML({ plan: { build_status: 'materials_changed', clarifications: null }, ci: 0, clar: {}, hint: '' });
   assert.ok(html.includes('data-act="rebuild"'));
 });
+
+test('«Мои планы»: строка показывает роль, статус и дату, новые сверху', () => {
+  const U = { plans: [
+    { plan_id: 'p1', role: 'owner', name: 'Марина', version: 2, job_role: 'Руководитель группы', build_status: 'ready', updated_at: '2026-12-01T10:00:00Z' },
+    { plan_id: 'p2', role: 'owner', name: 'Марина', version: 1, job_role: 'Менеджер проектов', build_status: null, updated_at: '2026-12-16T10:00:00Z' },
+  ] };
+  const html = V.plansHTML(U);
+  assert.ok(html.indexOf('p2') < html.indexOf('p1'), 'новый план выше');
+  assert.match(html, /Руководитель группы · Готов · 1 декабря/);
+  assert.match(html, /Менеджер проектов · Черновик · 16 декабря/);
+});
+
+test('«Мои данные»: обязательные поля со звёздочкой, «по желанию» больше нет', () => {
+  const html = V.dataHTML({ d: { role: '', tasks: [], taskDraft: '', story: '', name: '', files: [], notes: [], choice: [], own: [] }, bad: null, hint: '' });
+  assert.equal((html.match(/class=req aria-hidden=true>\*/g) || []).length, 3);
+  assert.doesNotMatch(html, /по желанию/);
+});
