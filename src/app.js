@@ -1,6 +1,6 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v11.2';
-import * as M from './model.js?v=v11';
+import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v11.3';
+import * as M from './model.js?v=v11.3';
 import * as V from './views.js?v=v11';
 
 const { esc } = M;
@@ -402,7 +402,7 @@ async function submitClar() {
 async function applyOps(ops, label) {
   try {
     const r = await api.ops(U.planId, ops, label);
-    if (r.action_review) return { review: r.action_review.message };
+    if (r.action_review) return { review: M.reviewText(r.action_review) };
     setPlan(r.plan); render();
     if (r.rejected?.length) toast(`Не применено: ${r.rejected[0].why}`);
     return r;
@@ -489,7 +489,7 @@ ${turns.length ? `<div class=result><label for=suggestion>Предложение
       try {
         const msg = `Зона «${M.zoneTitle(z)}», блок «${M.BLOCKS[item.k]}», пункт «${item.label}»: ${q.trim()}`;
         const r = await api.tutor(U.planId, msg, { hid, base: item.base });
-        if (r.action_review) { turns.push([q.trim(), r.action_review.message]); }
+        if (r.action_review) { turns.push([q.trim(), M.reviewText(r.action_review)]); }
         else {
           if (r.plan && r.plan.version !== before) { if (v0 == null) v0 = before; setPlan(r.plan); render(); }
           tutorText = textOf(U.plan, item.base);
@@ -529,7 +529,7 @@ async function changeZones(selected, busyKey, ops = null) {
   U.zoneBusy = new Set([busyKey]); closeModal(); render();
   try {
     const r = ops ? await api.ops(U.planId, ops, 'своя зона') : await api.setAnswer(U.planId, 'prio', { selected });
-    if (r.action_review) toast(r.action_review.message); else setPlan(r.plan);
+    if (r.action_review) toast(M.reviewText(r.action_review)); else setPlan(r.plan);
   } catch (e) {
     if (e.status === 401) return toLogin();
     toast(e.timeout ? 'Зона строится дольше обычного. Проверь план через минуту.' : e.message);
@@ -646,7 +646,7 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
     try {
       const msg = z ? `Зона «${M.zoneTitle(z)}», блок «${M.BLOCKS[k]}»: ${v}` : v;
       const r = await api.tutor(U.planId, msg, z ? { hid: z.hid } : null);
-      if (r.action_review) { say(false, r.action_review.message); }
+      if (r.action_review) { say(false, M.reviewText(r.action_review)); }
       else if (!r.plan || r.plan.version === v0) { // ИИ ничего не изменил (E11)
         say(false, r.reply || 'План не изменился.');
         if (r.demo_examples) showDemoChips();
