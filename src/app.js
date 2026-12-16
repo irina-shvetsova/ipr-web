@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.4';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.5';
 import * as M from './model.js?v=v11.4';
-import * as V from './views.js?v=v11';
+import * as V from './views.js?v=v11.5';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);

@@ -1,5 +1,5 @@
 // Страница «Аналитика для HR» (specs/hr-dashboard.md R13–R21). Разметка и поведение — по макету update/IPR-HR-v2.html.
-import { HttpApi } from './api.js?v=hr1';
+import { HttpApi } from './api.js?v=v11.5';
 import * as H from './hr-model.js?v=hr1';
 
 const $ = s => document.querySelector(s);
