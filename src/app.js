@@ -1,6 +1,6 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v11';
-import * as M from './model.js?v=v11';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.4';
+import * as M from './model.js?v=v11.4';
 import * as V from './views.js?v=v11';
 
 const { esc } = M;
@@ -159,7 +159,8 @@ async function addFiles(list, target = U.d.files) {
 // ---------------------------------------------------------------- модальные окна
 
 function modal(title, html, onClose = null) {
-  dlg._onClose?.();
+  // Перерисовка того же окна передаёт тот же onClose: его нельзя вызывать, иначе правка тьютора откатится сразу после ответа
+  if (dlg._onClose !== onClose) dlg._onClose?.();
   dlg._onClose = onClose;
   dlg.querySelector('h2').textContent = title;
   $('#body').innerHTML = html;
@@ -330,14 +331,14 @@ async function resumeJob(e) {
 async function poll(jobId) {
   const token = ++pollToken;
   Object.assign(U, { jobId, pollError: null, step: 'build', mode: 'flow' });
-  let fails = 0;
+  let fails = 0, n = 0;
   render();
   while (token === pollToken) {
     let job;
     try { ({ job } = await api.job(jobId)); fails = 0; }
     catch (e) {
       if (e.status === 401) return toLogin();
-      if ((!e.status || e.status >= 500) && ++fails <= 3) { await sleep(2000 * fails); continue; }
+      if ((!e.status || e.status >= 500 || e.status === 429) && ++fails <= 3) { await sleep(5000 * fails); continue; }
       U.pollError = e.message; render(); return;
     }
     if (token !== pollToken) return;
@@ -350,7 +351,7 @@ async function poll(jobId) {
       goForPlan(); return;
     }
     render();
-    await sleep(1500);
+    await sleep(api instanceof DemoApi ? 1500 : pollDelay(n++, document.hidden)); // в демо шаги сменяются каждые 0,7 с
   }
 }
 
@@ -376,7 +377,7 @@ function saveClar() {
     try { await api.saveClarifications(U.planId, U.plan.version, U.clar); U.clarSaved = 'Ответы сохранены'; }
     catch (e) { if (e.status === 401) return toLogin(); U.clarSaved = 'Не удалось сохранить на сервере. Ответы остались в этой вкладке.'; }
     if (el()) el().textContent = U.clarSaved;
-  }, 800);
+  }, 2000); // автосохранение реже: копия в браузере сохраняется сразу, серверу хватает паузы в наборе
 }
 async function clarAdvance(skip) {
   const qs = U.plan.clarifications?.questions || [], q = qs[U.ci];
@@ -388,6 +389,7 @@ async function clarAdvance(skip) {
 async function submitClar() {
   // «Пропустить» = «Не знаю»: шлюз принимает такой ответ и не делает из него факт
   if (!U.plan.clarifications?.questions?.length) return syncStep();
+  clearTimeout(clarT); // ответы уходят целиком: отложенное автосохранение уже не нужно
   const answers = Object.fromEntries(U.plan.clarifications.questions.map(q => [q.id, U.clar[q.id]?.trim() || 'Не знаю']));
   try {
     const r = await api.submitClarifications(U.planId, U.plan.version, answers);
@@ -402,7 +404,7 @@ async function submitClar() {
 async function applyOps(ops, label) {
   try {
     const r = await api.ops(U.planId, ops, label);
-    if (r.action_review) return { review: r.action_review.message };
+    if (r.action_review) return { review: M.reviewText(r.action_review) };
     setPlan(r.plan); render();
     if (r.rejected?.length) toast(`Не применено: ${r.rejected[0].why}`);
     return r;
@@ -489,7 +491,7 @@ ${turns.length ? `<div class=result><label for=suggestion>Предложение
       try {
         const msg = `Зона «${M.zoneTitle(z)}», блок «${M.BLOCKS[item.k]}», пункт «${item.label}»: ${q.trim()}`;
         const r = await api.tutor(U.planId, msg, { hid, base: item.base });
-        if (r.action_review) { turns.push([q.trim(), r.action_review.message]); }
+        if (r.action_review) { turns.push([q.trim(), M.reviewText(r.action_review)]); }
         else {
           if (r.plan && r.plan.version !== before) { if (v0 == null) v0 = before; setPlan(r.plan); render(); }
           tutorText = textOf(U.plan, item.base);
@@ -529,7 +531,7 @@ async function changeZones(selected, busyKey, ops = null) {
   U.zoneBusy = new Set([busyKey]); closeModal(); render();
   try {
     const r = ops ? await api.ops(U.planId, ops, 'своя зона') : await api.setAnswer(U.planId, 'prio', { selected });
-    if (r.action_review) toast(r.action_review.message); else setPlan(r.plan);
+    if (r.action_review) toast(M.reviewText(r.action_review)); else setPlan(r.plan);
   } catch (e) {
     if (e.status === 401) return toLogin();
     toast(e.timeout ? 'Зона строится дольше обычного. Проверь план через минуту.' : e.message);
@@ -646,7 +648,7 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
     try {
       const msg = z ? `Зона «${M.zoneTitle(z)}», блок «${M.BLOCKS[k]}»: ${v}` : v;
       const r = await api.tutor(U.planId, msg, z ? { hid: z.hid } : null);
-      if (r.action_review) { say(false, r.action_review.message); }
+      if (r.action_review) { say(false, M.reviewText(r.action_review)); }
       else if (!r.plan || r.plan.version === v0) { // ИИ ничего не изменил (E11)
         say(false, r.reply || 'План не изменился.');
         if (r.demo_examples) showDemoChips();
