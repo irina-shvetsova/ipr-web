@@ -158,7 +158,8 @@ async function addFiles(list, target = U.d.files) {
 // ---------------------------------------------------------------- модальные окна
 
 function modal(title, html, onClose = null) {
-  dlg._onClose?.();
+  // Перерисовка того же окна передаёт тот же onClose: его нельзя вызывать, иначе правка тьютора откатится сразу после ответа
+  if (dlg._onClose !== onClose) dlg._onClose?.();
   dlg._onClose = onClose;
   dlg.querySelector('h2').textContent = title;
   $('#body').innerHTML = html;
