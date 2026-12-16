@@ -294,3 +294,60 @@ export function reviewText(review) {
   const notes = (review.assessments || []).filter(a => a.status !== 'aligned').map(a => [a.reason, a.suggestion].filter(Boolean).join(' '));
   return [review.message, ...notes].filter(Boolean).join(' ');
 }
+
+// ---------------------------------------------------------------- готовый ИПР как документ (final-doc-360-style)
+
+const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+const yearOf = plan => { const t = new Date(plan?.created_at || plan?.updated_at || NaN); return Number.isNaN(+t) ? null : t.getFullYear(); };
+
+/** Период плана для обложки: «Январь — март 2027» или «Декабрь 2026 — февраль 2027» (R6) */
+export function quarterPeriod(plan) {
+  const ms = plan?.quarter?.months || [];
+  if (ms.length < 1) return '';
+  const first = String(ms[0]), last = String(ms[ms.length - 1]);
+  const y = yearOf(plan);
+  const lower = last.charAt(0).toLowerCase() + last.slice(1);
+  if (y == null) return `${first} — ${lower}`;
+  const a = MONTHS.indexOf(first.toLowerCase()), b = MONTHS.indexOf(last.toLowerCase());
+  if (a >= 0 && b >= 0 && b < a) return `${first} ${y} — ${lower} ${y + 1}`;
+  return `${first} — ${lower} ${y}`;
+}
+
+/** Дата версии «15 декабря 2026» */
+export function versionDate(plan) {
+  const t = new Date(plan?.updated_at || plan?.created_at || NaN);
+  return Number.isNaN(+t) ? '' : t.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.?$/, '');
+}
+
+const filled = v => typeof v === 'string' ? v.trim().length > 0 : Array.isArray(v) ? v.some(filled) : v && typeof v === 'object' ? Object.entries(v).some(([k, x]) => k !== 'hidden' && filled(x)) : v != null && v !== false;
+
+/** Таблица «Из чего собран план» (R8): прочитанные материалы без рассказа m0, ответы на пять вопросов, отвеченные уточнения */
+export function docSources(plan) {
+  const a = plan?.answers || {}, c = plan?.clarifications || {};
+  return [
+    ['Материалы', (plan?.materials || []).filter(m => m.id !== 'm0' && m.status === 'ok').length],
+    ['Ответы на вопросы', ANSWER_KEYS.filter(k => filled(a[k])).length],
+    ['Уточнения', (c.questions || []).filter(q => { const x = c.answers?.[q.id]; return typeof x === 'string' && x.trim() && x.trim() !== 'Не знаю'; }).length],
+  ];
+}
+
+const REGULAR = ['каждую неделю', 'каждый месяц'];
+/** Раскладка шагов направления по месяцам квартала (R15); null — у плана нет quarter */
+export function timeline(plan, d) {
+  const months = plan?.quarter?.months || [];
+  if (!months.length) return null;
+  const cols = months.map(() => []), band = [], other = [];
+  (d?.steps || []).forEach((st, index) => {
+    if (st.removed) return;
+    const s = { index, text: st.text, minutes: st.estimated_minutes ?? null, when: st.when || '' };
+    const w = String(st.when || '').trim().toLowerCase();
+    const m = months.findIndex(x => String(x).toLowerCase() === w);
+    if (m >= 0) cols[m].push(s);
+    else if (REGULAR.includes(w)) band.push(s);
+    else other.push(s);
+  });
+  return { months, cols, band, other };
+}
+
+/** Первое предложение текста */
+export const firstSentence = t => String(t || '').trim().split(/(?<=[.!?…])\s+/)[0] || '';

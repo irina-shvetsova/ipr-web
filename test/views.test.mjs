@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as V from '../src/views.js';
-import { BLOCKS } from '../src/model.js';
+import * as M from '../src/model.js';
 
 const snap = JSON.parse(fs.readFileSync(new URL('../demo/plan_demo.json', import.meta.url), 'utf8'));
 const EVIL = '<img src=x onerror=alert(1)>';
@@ -16,10 +16,110 @@ test('R4: текст из плана не попадает в разметку �
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
 });
 
-test('R33: документ содержит все пять блоков по порядку', () => {
+const order = (html, parts) => { let at = -1; for (const b of parts) { const i = html.indexOf(b, at + 1); assert.ok(i > at, `порядок: ${b}`); at = i; } };
+const pageClasses = html => [...html.matchAll(/<section class="page (\w+)"/g)].map(m => m[1]);
+
+test('final-doc R1: страницы — обложка, об документе, кратко, по зоне, встреча', () => {
+  const plan = snap.ready;
+  const html = V.docBody(plan);
+  const n = plan.selected.length;
+  assert.deepEqual(pageClasses(html), ['cover', 'about', 'brief', ...Array(n).fill('zone'), 'meeting']);
+  order(html, ['План развития', 'Об этом документе', 'Кратко о плане', 'Зона 01', 'Зона 02', 'К встрече с руководителем']);
+  assert.ok(html.includes(`2 из ${4 + n}`) && html.includes(`${4 + n} из ${4 + n}`), 'номера страниц');
+  assert.ok(html.includes('ИПР·AI / Марина'), 'колонтитул');
+});
+
+test('final-doc R7, R8: постоянный текст дословно и таблица источников', () => {
   const html = V.docBody(snap.ready);
-  let at = -1;
-  for (const b of BLOCKS) { const i = html.indexOf(b, at + 1); assert.ok(i > at, `блок ${b}`); at = i; }
+  for (const [h, t] of V.ABOUT) { assert.ok(html.includes(`<h3>${h}</h3><p>${t}</p>`), h); }
+  assert.ok(V.ABOUT[0][1].startsWith('Это индивидуальный план развития на квартал. Его собрал помощник ИПР·AI'));
+  assert.ok(V.ABOUT[2][1].endsWith('номер версии указан на обложке.'));
+  assert.ok(html.includes('Из чего собран план'));
+  const plan = structuredClone(snap.ready); plan.materials = []; plan.clarifications = {};
+  assert.ok(V.docBody(plan).includes('<th scope=row>Материалы</th><td>—</td>'));
+});
+
+test('final-doc R6: период квартала на обложке, через год и без quarter', () => {
+  const plan = structuredClone(snap.ready);
+  plan.created_at = '2026-12-10T12:00:00Z';
+  assert.equal(M.quarterPeriod(plan), 'Декабрь 2026 — февраль 2027');
+  plan.quarter = { months: ['Январь', 'Февраль', 'Март'] }; plan.created_at = '2027-01-10T12:00:00Z';
+  assert.equal(M.quarterPeriod(plan), 'Январь — март 2027');
+  delete plan.quarter;
+  assert.equal(M.quarterPeriod(plan), '');
+  assert.ok(!V.docBody(plan).includes('class=period'));
+});
+
+test('final-doc R15, E5: шаги по месяцам, регулярные полосой, чужой месяц — «Срок не указан»', () => {
+  const plan = structuredClone(snap.ready);
+  plan.quarter = { months: ['Декабрь', 'Январь', 'Февраль'] };
+  const d = plan.directions.find(x => x.hypothesis_id === plan.selected[0]);
+  d.steps = [
+    { text: 'шаг декабря', when: 'декабрь', estimated_minutes: 30 },
+    { text: 'шаг февраля', when: 'Февраль' },
+    { text: 'еженедельно', when: 'Каждую неделю', estimated_minutes: 15 },
+    { text: 'шаг апреля', when: 'Апрель' },
+    { text: 'удалённый', when: 'Январь', removed: true },
+  ];
+  const t = M.timeline(plan, d);
+  assert.deepEqual(t.cols.map(c => c.map(s => s.text)), [['шаг декабря'], [], ['шаг февраля']]);
+  assert.deepEqual(t.band.map(s => s.text), ['еженедельно']);
+  assert.deepEqual(t.other.map(s => s.text), ['шаг апреля']);
+  const html = V.docBody(plan);
+  assert.ok(html.includes('Срок не указан') && html.includes('class=tlBand') && !html.includes('удалённый'));
+  assert.ok(html.includes('<p>шаг декабря</p><small>~30 мин</small>'));
+  assert.ok(html.includes('<p>шаг февраля</p></div>'), 'без минут нет «~N мин»');
+  delete plan.quarter;
+  assert.equal(M.timeline(plan, d), null);
+  assert.ok(!V.docBody(plan).includes('class=timeline'), 'без quarter — список');
+});
+
+test('final-doc R12: подпись полосы нагрузки и превышение бюджета', () => {
+  const plan = structuredClone(snap.ready);
+  let html = V.docBody(plan);
+  assert.ok(html.includes('План: до 80 мин в неделю · бюджет 96 мин') && !html.includes('План больше бюджета'));
+  plan.workload.weekly_peak_minutes = 150;
+  html = V.docBody(plan);
+  assert.ok(html.includes('class="loadBar over"'));
+  assert.ok(html.includes('План больше бюджета: сократи действия или выбери больше времени'));
+  delete plan.workload;
+  assert.ok(!V.docBody(plan).includes('loadBar'));
+});
+
+test('final-doc R16, E3: недостроенная зона — серая плитка и страница', () => {
+  const plan = structuredClone(snap.ready);
+  plan.missing_directions = [plan.selected[0]];
+  const own = V.docBody(plan, { editLinks: true });
+  assert.ok(own.includes('class="tile off"') && own.includes('Зона не достроена. Её можно достроить на шаге «Работа с планом».'));
+  const mgr = V.docBody(plan);
+  assert.ok(mgr.includes('<p class=empty>Зона не достроена.</p>'));
+});
+
+test('final-doc R18: «Изменить» ведёт к блоку и зоне, только на страницах зон и не у руководителя', () => {
+  const plan = snap.ready;
+  const html = V.finalHTML({ plan, hint: '' });
+  assert.ok(html.includes(`data-act="block" data-k="1" data-hid="${plan.selected[1]}"`));
+  const pages = html.split('<section');
+  assert.ok(!/data-hid/.test(pages[1] + pages[2] + pages[3]), 'нет на обложке, об документе, кратко');
+  assert.ok(!V.finalHTML({ mvPlan: snap.manager.state, hint: '' }, { manager: true }).includes('data-hid'));
+});
+
+test('final-doc R21: текст плана экранируется на новых страницах', () => {
+  const plan = structuredClone(snap.ready);
+  plan.profile.role = EVIL; plan.quarter = { months: [EVIL, 'Январь', 'Февраль'] };
+  const d = plan.directions.find(x => x.hypothesis_id === plan.selected[0]);
+  d.title = EVIL; d.skill_label = EVIL; d.selection_reason = EVIL; d.steps = [{ text: EVIL, when: 'Апрель' }];
+  plan.tasks = [{ title: EVIL }];
+  const html = V.finalHTML({ plan, hint: '' }) + V.wordHTML(plan);
+  assert.ok(!html.includes(EVIL));
+});
+
+test('final-doc R20: Word в порядке документа с разрывами страниц', () => {
+  const plan = snap.ready;
+  const html = V.wordHTML(plan);
+  order(html, ['<h1>План развития</h1>', 'Об этом документе', 'Как пользоваться', 'Кратко о плане', 'Почему эта зона', 'Зона 01', 'Зона 02', 'К встрече с руководителем']);
+  assert.equal(html.split('<br style="page-break-before:always">').length, 4 + plan.selected.length);
+  assert.ok(!/tile|loadBar|timeline|Из чего собран/.test(html));
 });
 
 test('вид руководителя без кнопок правки и отправки', () => {
@@ -32,7 +132,7 @@ test('вид руководителя без кнопок правки и отп
 test('R34: Word без интерактивных элементов', () => {
   const html = V.wordHTML(snap.ready);
   assert.ok(!/<details|<button|data-act/.test(html));
-  assert.ok(html.includes('План развития на квартал'));
+  assert.ok(html.includes('<h1>План развития</h1>'));
 });
 
 test('шаг 3: правка пунктов есть, у шагов практики своя кнопка', () => {

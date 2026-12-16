@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.5';
-import * as M from './model.js?v=v11.4';
-import * as V from './views.js?v=v11.6';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.8';
+import * as M from './model.js?v=v11.8';
+import * as V from './views.js?v=v11.8';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -13,6 +13,8 @@ const store = {
   get: (k, d = null) => { try { const v = sessionStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим: без резерва (E3) */ } },
 };
+const localGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const localSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* хранилище недоступно */ } };
 const emptyDraft = () => ({ name: '', role: '', tasks: [], taskDraft: '', story: '', files: [], notes: [], choice: Array(5).fill(-1), own: Array(5).fill('') });
 
 let api = null;
@@ -83,6 +85,7 @@ function render() {
   $('.method').hidden = U.mode !== 'flow';
   // Из открытого плана можно вернуться к списку: открыть другой план или начать новый (в демо списка нет)
   $('.myPlans').hidden = !['flow', 'manager'].includes(U.mode) || !api || api.demo || !api.session;
+  $('.logout').hidden = !['flow', 'plans'].includes(U.mode) || !api || api.demo || !api.session || api.temp; // ecopsy-email-login R13
   // v11 R7: на шаге 1 «Сообщить о проблеме» стоит в левой колонке, в шапке её нет
   $('.headActs .fb').hidden = U.mode === 'flow' && U.step === 'data';
   const main = $('main');
@@ -192,7 +195,6 @@ async function boot() {
     history.replaceState(null, '', location.pathname);
     if (plan && api.session && api.session !== own) return openManager(plan);
   }
-  if (!api.session && U.auth?.mode === 'guest' && !U.auth.code_required) { try { await api.guest(''); } catch (e) { toast(e.message); } }
   if (!api.session) { U.mode = 'login'; render(); return; }
   await afterLogin();
 }
@@ -770,6 +772,10 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
 
 // ---------------------------------------------------------------- шаг 4: Word, PDF, отправка (R33–R35)
 
+// PDF: «На чём основано» раскрыто при печати и снова свёрнуто после (final-doc R14)
+addEventListener('beforeprint', () => $$('.doc details.basis:not([open])').forEach(d => { d.open = true; d.dataset.printOpen = '1'; }));
+addEventListener('afterprint', () => $$('.doc details[data-print-open]').forEach(d => { d.open = false; delete d.dataset.printOpen; }));
+
 function downloadWord() {
   const p = U.mode === 'manager' ? U.mvPlan : U.plan;
   const blob = new Blob(['﻿' + V.wordHTML(p)], { type: 'application/msword' });
@@ -868,6 +874,35 @@ const ACT = {
   },
   guest: async () => { try { await api.guest($('#code').value.trim()); await afterLogin(); } catch (e) { $('main .err').textContent = e.message; } },
   relogin: () => { U.loginSent = null; render(); },
+  // ecopsy-email-login R10, E2, E7: вход по рабочей почте без письма
+  'email-login': async () => {
+    const input = $('#email'), err = $('main .err'), email = input.value.trim();
+    if (!email) { err.textContent = 'Введи рабочую почту'; input.focus(); return; }
+    try { await api.emailLogin(email); }
+    catch (e) { err.textContent = e.status ? e.message : 'Не удалось войти. Проверь соединение и попробуй ещё раз.'; input.focus(); return; }
+    await afterLogin();
+  },
+  // R11, R14: гость; прежняя гостевая сессия этого браузера, если она ещё действует
+  'guest-continue': async () => {
+    const saved = localGet('ipr_guest_session');
+    if (saved) {
+      api.setSession(saved);
+      try { await api.listPlans(); return afterLogin(); }
+      catch (e) { if (e.status !== 401) { api.setSession(null); toast(e.message); return; } localSet('ipr_guest_session', null); }
+    }
+    if (U.auth?.code_required) { U.guestCode = true; render(); return; }
+    try { await api.guest(''); await afterLogin(); } catch (e) { $('main .err').textContent = e.status ? e.message : 'Не удалось войти. Проверь соединение и попробуй ещё раз.'; }
+  },
+  // R13: выход; гостевая сессия запоминается для «Продолжить без почты»
+  logout: () => {
+    ++pollToken;
+    if (api.sessionUser().startsWith('guest:')) localSet('ipr_guest_session', api.session);
+    api.setSession(null);
+    store.set('ipr_last_plan', null); store.set('ipr_draft', null);
+    Object.assign(U, { mode: 'login', loginSent: null, guestCode: false, planId: null, plan: null, plans: [], hr: false, msgs: [], chain: null, d: emptyDraft() });
+    dlg.open && dlg.close();
+    render();
+  },
   'my-plans': async () => {
     ++pollToken; // сборка продолжается на сервере, экран её просто не ждёт
     store.set('ipr_last_plan', null);
@@ -910,7 +945,11 @@ const ACT = {
   'clar-back': () => { if (U.ci > 0) { U.ci--; render(); } },
   'clar-skip': () => clarAdvance(true),
   'clar-next': () => clarAdvance(false),
-  block: b => { U.step = 'work'; U.k = +b.dataset.k; render(); },
+  block: b => {
+    U.step = 'work'; U.k = +b.dataset.k; render();
+    const zi = b.dataset.hid ? M.zones(U.plan).findIndex(z => z.hid === b.dataset.hid) : -1;
+    if (zi > 0) $$('.work .zoneHead')[zi]?.scrollIntoView({ block: 'start' });
+  },
   'next-block': () => { if (U.k < 4) U.k++; else U.step = 'final'; render(); },
   edit: b => editDialog(b.dataset.hid, b.dataset.field, b.dataset.step != null ? +b.dataset.step : null),
   'step-add': b => addStepDialog(b.dataset.hid),
@@ -948,6 +987,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => { if (e.target.dataset?.bind === 'kind') { U.d.files[0].kind = e.target.value; saveDraft(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'taskDraft') { e.preventDefault(); ACT['task-add'](); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'email' && $('[data-act="email-login"]')) { e.preventDefault(); ACT['email-login'](); } });
 // v11 R2, E1, E4: клавиатура и закрытие списка ролей
 document.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' && e.target.id === 'role') { e.preventDefault(); showRoles(true); $('#roles button')?.focus(); }
