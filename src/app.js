@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
 import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.5';
-import * as M from './model.js?v=v11.4';
-import * as V from './views.js?v=v11.5';
+import * as M from './model.js?v=v11.6';
+import * as V from './views.js?v=v11.6';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -768,6 +768,10 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
 
 // ---------------------------------------------------------------- шаг 4: Word, PDF, отправка (R33–R35)
 
+// PDF: «На чём основано» раскрыто при печати и снова свёрнуто после (final-doc R14)
+addEventListener('beforeprint', () => $$('.doc details.basis:not([open])').forEach(d => { d.open = true; d.dataset.printOpen = '1'; }));
+addEventListener('afterprint', () => $$('.doc details[data-print-open]').forEach(d => { d.open = false; delete d.dataset.printOpen; }));
+
 function downloadWord() {
   const p = U.mode === 'manager' ? U.mvPlan : U.plan;
   const blob = new Blob(['﻿' + V.wordHTML(p)], { type: 'application/msword' });
@@ -901,7 +905,11 @@ const ACT = {
   'clar-back': () => { if (U.ci > 0) { U.ci--; render(); } },
   'clar-skip': () => clarAdvance(true),
   'clar-next': () => clarAdvance(false),
-  block: b => { U.step = 'work'; U.k = +b.dataset.k; render(); },
+  block: b => {
+    U.step = 'work'; U.k = +b.dataset.k; render();
+    const zi = b.dataset.hid ? M.zones(U.plan).findIndex(z => z.hid === b.dataset.hid) : -1;
+    if (zi > 0) $$('.work .zoneHead')[zi]?.scrollIntoView({ block: 'start' });
+  },
   'next-block': () => { if (U.k < 4) U.k++; else U.step = 'final'; render(); },
   edit: b => editDialog(b.dataset.hid, b.dataset.field, b.dataset.step != null ? +b.dataset.step : null),
   'step-add': b => addStepDialog(b.dataset.hid),
