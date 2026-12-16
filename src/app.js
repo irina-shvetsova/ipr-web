@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.8';
-import * as M from './model.js?v=v11.8';
-import * as V from './views.js?v=v11.8';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.9';
+import * as M from './model.js?v=v11.9';
+import * as V from './views.js?v=v11.9';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -85,7 +85,7 @@ function render() {
   $('.method').hidden = U.mode !== 'flow';
   // Из открытого плана можно вернуться к списку: открыть другой план или начать новый (в демо списка нет)
   $('.myPlans').hidden = !['flow', 'manager'].includes(U.mode) || !api || api.demo || !api.session;
-  $('.logout').hidden = !['flow', 'plans'].includes(U.mode) || !api || api.demo || !api.session || api.temp; // ecopsy-email-login R13
+  $('.logout').hidden = !['flow', 'plans'].includes(U.mode) || !api || (!api.demo && (!api.session || api.temp)); // ecopsy-email-login R13, R15: в примере тоже
   // v11 R7: на шаге 1 «Сообщить о проблеме» стоит в левой колонке, в шапке её нет
   $('.headActs .fb').hidden = U.mode === 'flow' && U.step === 'data';
   const main = $('main');
@@ -896,6 +896,8 @@ const ACT = {
   // R13: выход; гостевая сессия запоминается для «Продолжить без почты»
   logout: () => {
     ++pollToken;
+    // R15: выход из примера — на главный экран; своя сессия браузера (если была) не тронута
+    if (api.demo) { Object.assign(U, { planId: null, plan: null, plans: [], msgs: [], chain: null, d: emptyDraft() }); dlg.open && dlg.close(); return boot(); }
     if (api.sessionUser().startsWith('guest:')) localSet('ipr_guest_session', api.session);
     api.setSession(null);
     store.set('ipr_last_plan', null); store.set('ipr_draft', null);
