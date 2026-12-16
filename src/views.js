@@ -3,7 +3,7 @@ import {
   esc, n2, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
   zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, summary, liveSteps,
   quarterPeriod, versionDate, docSources, timeline, firstSentence,
-} from './model.js?v=v11.8';
+} from './model.js?v=v11.9';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
