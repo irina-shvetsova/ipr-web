@@ -3,9 +3,10 @@
 const clone = x => JSON.parse(JSON.stringify(x));
 
 export class HttpApi {
-  constructor(base, fetchImpl = (...a) => fetch(...a)) {
+  constructor(base, fetchImpl = (...a) => fetch(...a), { sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
     this.base = base.replace(/\/$/, '');
     this.fetch = fetchImpl;
+    this.sleep = sleep;
     this.session = null;
     try { this.session = localStorage.getItem('ipr_session'); } catch { /* хранилище недоступно */ }
   }
@@ -15,7 +16,17 @@ export class HttpApi {
     if (!persist) return; // временная сессия руководителя не затирает свою сессию браузера (R5)
     try { t ? localStorage.setItem('ipr_session', t) : localStorage.removeItem('ipr_session'); } catch { /* */ }
   }
+  // 429: облако не запустило функцию (все копии заняты), запрос до шлюза не дошёл. Повтор безопасен для любого метода
   async req(method, path, body) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await this.once(method, path, body); }
+      catch (e) {
+        if (e.status !== 429 || attempt >= 6) throw e;
+        await this.sleep(Math.min(1500 * attempt, 6000) * (0.8 + Math.random() * 0.4));
+      }
+    }
+  }
+  async once(method, path, body) {
     let res;
     try {
       res = await this.fetch(this.base + path, {

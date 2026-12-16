@@ -1,5 +1,5 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v11';
+import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v11.2';
 import * as M from './model.js?v=v11';
 import * as V from './views.js?v=v11';
 
@@ -337,7 +337,7 @@ async function poll(jobId) {
     try { ({ job } = await api.job(jobId)); fails = 0; }
     catch (e) {
       if (e.status === 401) return toLogin();
-      if ((!e.status || e.status >= 500) && ++fails <= 3) { await sleep(2000 * fails); continue; }
+      if ((!e.status || e.status >= 500 || e.status === 429) && ++fails <= 3) { await sleep(2000 * fails); continue; }
       U.pollError = e.message; render(); return;
     }
     if (token !== pollToken) return;

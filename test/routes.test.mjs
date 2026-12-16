@@ -70,7 +70,7 @@ test('R40–R46: маршруты клиента совпадают с марш�
   await routeExists(() => api.verify('bad-token'));
   await routeExists(() => api.listPlans());
   await routeExists(() => api.guest(''));
-  const methods = Object.getOwnPropertyNames(HttpApi.prototype).filter(m => !['constructor', 'setSession', 'req'].includes(m));
+  const methods = Object.getOwnPropertyNames(HttpApi.prototype).filter(m => !['constructor', 'setSession', 'req', 'once'].includes(m));
   const called = new Set(seen.map(x => x.replace(/plan_[\w-]+|job_[\w-]+|m\d+$|\/\d+\//g, '*')));
   assert.ok(methods.length >= 20 && called.size >= 20, `методов ${methods.length}, маршрутов ${called.size}`);
 });
