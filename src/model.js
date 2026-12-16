@@ -287,3 +287,10 @@ export function summary(plan) {
     ['Время в неделю', time],
   ].filter(([, v]) => hasText(v));
 }
+
+/** Текст отказа проверки правки: общая фраза, затем причина и совет модели по каждой непрошедшей правке */
+export function reviewText(review) {
+  if (!review) return '';
+  const notes = (review.assessments || []).filter(a => a.status !== 'aligned').map(a => [a.reason, a.suggestion].filter(Boolean).join(' '));
+  return [review.message, ...notes].filter(Boolean).join(' ');
+}

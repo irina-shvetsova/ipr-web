@@ -93,3 +93,12 @@ test('changedTexts находит изменённый пункт блока', (
   assert.equal(ch[0].text, 'Новый первый шаг');
   assert.deepEqual(ch[0].op, { op: 'edit_field', hypothesis_id: hid, field: 'first_step_trigger' });
 });
+
+test('reviewText: к общей фразе добавляются причина и совет по непрошедшим правкам', () => {
+  const t = M.reviewText({ message: 'Правка пока не сохранена.', assessments: [
+    { status: 'aligned', reason: 'Подходит к зоне.' },
+    { status: 'unclear', reason: 'Не виден результат.', suggestion: 'Добавь, сколько времени уходит на проверку.' },
+  ] });
+  assert.equal(t, 'Правка пока не сохранена. Не виден результат. Добавь, сколько времени уходит на проверку.');
+  assert.equal(M.reviewText(null), '');
+});
