@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
 import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.5';
 import * as M from './model.js?v=v11.4';
-import * as V from './views.js?v=v11.5';
+import * as V from './views.js?v=v11.6';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -81,6 +81,8 @@ function render() {
   // R37: вперёд по пройденным шагам — только в демо; в рабочем режиме будущие шаги недоступны (R1)
   $('nav').innerHTML = U.mode === 'flow' ? V.navHTML(V.stageOf(U.step), { reached: api?.demo ? U.reached : V.stageOf(U.step) }) : '';
   $('.method').hidden = U.mode !== 'flow';
+  // Из открытого плана можно вернуться к списку: открыть другой план или начать новый (в демо списка нет)
+  $('.myPlans').hidden = !['flow', 'manager'].includes(U.mode) || !api || api.demo || !api.session;
   // v11 R7: на шаге 1 «Сообщить о проблеме» стоит в левой колонке, в шапке её нет
   $('.headActs .fb').hidden = U.mode === 'flow' && U.step === 'data';
   const main = $('main');
@@ -675,8 +677,8 @@ function dataDialog() {
   const canClar = p && ['needs_clarification', 'needs_more_evidence'].includes(p.build_status);
   const extra = [], localFiles = d.files.slice();
   modal('Мои данные', `<p>Исправь данные или добавь новые. После сохранения ты вернёшься к этому же шагу.</p>
-<form id=editData><label for=who>Имя</label><input id=who value="${esc(d.name)}"><label for=job>Роль</label><input id=job value="${esc(d.role)}">
-<label for=quarter>Задачи квартала · по одной на строку</label>${canAnswers ? '' : '<p class=hint>Задачи можно изменить после сборки плана.</p>'}<textarea id=quarter rows=3 ${canAnswers ? '' : 'disabled'}>${esc(d.tasks.join('\n'))}</textarea><label for=tasks>Какую рабочую ситуацию сейчас важнее всего изменить?</label><textarea id=tasks rows=4>${esc(d.story)}</textarea>
+<form id=editData><p class=hint>Обязательные поля отмечены <b class=req>*</b></p><label for=who>Имя</label><input id=who value="${esc(d.name)}"><label for=job>Роль<b class=req aria-hidden=true>*</b></label><input id=job value="${esc(d.role)}">
+<label for=quarter>Задачи квартала<b class=req aria-hidden=true>*</b> · по одной на строку</label>${canAnswers ? '' : '<p class=hint>Задачи можно изменить после сборки плана.</p>'}<textarea id=quarter rows=3 ${canAnswers ? '' : 'disabled'}>${esc(d.tasks.join('\n'))}</textarea><label for=tasks>Какую рабочую ситуацию сейчас важнее всего изменить?<b class=req aria-hidden=true>*</b></label><textarea id=tasks rows=4>${esc(d.story)}</textarea>
 <h3>Материалы</h3><div id=listFiles></div><input type=file id=extras accept=".pdf,.doc,.docx,.txt,.md,.csv,.xlsx" multiple style="display:none"><button type=button class=link id=attach>+ Добавить файлы</button>
 <h3>Дополнительные сведения</h3><div id=noteList></div><button type=button class=link id=more>+ Добавить уточнение</button>
 ${d.choice.some(x => x >= 0) ? `<h3>Ответы на вопросы</h3>${canAnswers ? '' : '<p class=hint>Ответы на пять вопросов можно изменить после сборки плана.</p>'}<fieldset ${canAnswers ? '' : 'disabled'}>${V.answerFieldsHTML(d)}</fieldset>` : ''}
@@ -866,6 +868,13 @@ const ACT = {
   },
   guest: async () => { try { await api.guest($('#code').value.trim()); await afterLogin(); } catch (e) { $('main .err').textContent = e.message; } },
   relogin: () => { U.loginSent = null; render(); },
+  'my-plans': async () => {
+    ++pollToken; // сборка продолжается на сервере, экран её просто не ждёт
+    store.set('ipr_last_plan', null);
+    try { const r = await api.listPlans(); U.plans = r.plans || []; U.hr = r.hr === true; }
+    catch (e) { if (e.status === 401) return toLogin(); toast(e.message); return; }
+    U.mode = 'plans'; render();
+  },
   'new-plan': () => { newJourney(); ++pollToken; Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, uploaded: [], chain: null, chainError: null, msgs: [], tooBig: [], reached: 0, d: loadDraft() || emptyDraft() }); store.set('ipr_last_plan', null); render(); },
   'open-plan': b => openPlan(b.dataset.id),
   'open-manager': b => openManager(b.dataset.id),
