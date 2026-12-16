@@ -3,7 +3,7 @@ import {
   esc, n2, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
   zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, summary, liveSteps,
   quarterPeriod, versionDate, docSources, timeline, firstSentence,
-} from './model.js?v=v11.6';
+} from './model.js?v=v11.8';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
@@ -34,6 +34,7 @@ export const hintHTML = text => text ? `<div class=demoHint role=note><b>Что 
 export function loginHTML(U) {
   let body;
   if (U.bootError) body = `<h1>Не удалось подключиться</h1><p>${esc(U.bootError)}</p><div class=actions><span></span><button class=btn data-act="boot">Повторить →</button></div>`;
+  else if (U.auth?.mode === 'guest' && !U.guestCode) body = `<h1>Вход в ИПР</h1><p>Войди по рабочей почте ЭКОПСИ — планы будут доступны с любого компьютера.</p><label for=email>Рабочая почта</label><input id=email type=email autocomplete=email placeholder="name@ecopsy.ru"><div class=err role=alert></div><div class=actions><span></span><button class=btn data-act="email-login">Войти →</button></div><div class=guestEntry><button class=link data-act="guest-continue">Продолжить без почты</button><small>Планы сохранятся только в этом браузере.</small></div>`;
   else if (U.auth?.mode === 'guest') body = `<h1>Вход в ИПР</h1><p>Введи код доступа, который тебе дали. Почта не нужна.</p><label for=code>Код доступа</label><input id=code autocomplete=off><div class=err role=alert></div><div class=actions><span></span><button class=btn data-act="guest">Войти →</button></div>`;
   else if (U.loginSent) body = `<h1>Проверь почту</h1><p>Ссылка для входа отправлена на ${esc(U.loginSent.email)}. Она действует 20 минут.</p>${U.loginSent.dev_link ? `<p><a class=btn href="${esc(U.loginSent.dev_link)}">Войти по ссылке</a></p>` : ''}<button class=link data-act="relogin">Другой адрес</button>`;
   else body = `<h1>Вход по ссылке на почту</h1><p>Пароль не нужен: пришлём ссылку для входа.</p><label for=email>Рабочая почта</label><input id=email type=email autocomplete=email placeholder="name@company.ru"><div class=err role=alert></div><div class=actions><span></span><button class=btn data-act="login">Получить ссылку →</button></div>`;

@@ -54,6 +54,9 @@ export class HttpApi {
     return data;
   }
   authConfig() { return this.req('GET', '/auth/config'); }
+  async emailLogin(email) { const r = await this.req('POST', '/auth/email', { email }); this.setSession(r.session); return r; }
+  /** Чья сессия: строка email из подписанного токена (сервер всё равно проверяет подпись) */
+  sessionUser() { try { return JSON.parse(atob(String(this.session).split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).email || ''; } catch { return ''; } }
   async guest(code) { const r = await this.req('POST', '/auth/guest', { code }); this.setSession(r.session); return r; }
   login(email) { return this.req('POST', '/auth/login', { email }); }
   async verify(token, persist = true) { const r = await this.req('POST', '/auth/verify', { token }); this.setSession(r.session, persist); return r; }

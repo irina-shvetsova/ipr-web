@@ -388,5 +388,6 @@ h1[tabindex="-1"]:focus{outline:none}
 }
 /* обязательные поля и строки «Мои планы» */
 .req{color:#b42318;font-weight:500;margin-left:3px}
-.myPlans{font-size:14px;white-space:nowrap}
+.myPlans,.logout{font-size:14px;white-space:nowrap}
+.guestEntry{margin-top:28px;padding-top:20px;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .planRow .planName{display:flex;flex-direction:column;gap:3px;min-width:0}.planRow small{font-size:13px;overflow-wrap:anywhere}
