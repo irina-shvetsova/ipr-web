@@ -1,6 +1,6 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT } from './api.js?v=v11.3';
-import * as M from './model.js?v=v11.3';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.4';
+import * as M from './model.js?v=v11.4';
 import * as V from './views.js?v=v11';
 
 const { esc } = M;
@@ -330,14 +330,14 @@ async function resumeJob(e) {
 async function poll(jobId) {
   const token = ++pollToken;
   Object.assign(U, { jobId, pollError: null, step: 'build', mode: 'flow' });
-  let fails = 0;
+  let fails = 0, n = 0;
   render();
   while (token === pollToken) {
     let job;
     try { ({ job } = await api.job(jobId)); fails = 0; }
     catch (e) {
       if (e.status === 401) return toLogin();
-      if ((!e.status || e.status >= 500 || e.status === 429) && ++fails <= 3) { await sleep(2000 * fails); continue; }
+      if ((!e.status || e.status >= 500 || e.status === 429) && ++fails <= 3) { await sleep(5000 * fails); continue; }
       U.pollError = e.message; render(); return;
     }
     if (token !== pollToken) return;
@@ -350,7 +350,7 @@ async function poll(jobId) {
       goForPlan(); return;
     }
     render();
-    await sleep(1500);
+    await sleep(api instanceof DemoApi ? 1500 : pollDelay(n++, document.hidden)); // в демо шаги сменяются каждые 0,7 с
   }
 }
 
@@ -376,7 +376,7 @@ function saveClar() {
     try { await api.saveClarifications(U.planId, U.plan.version, U.clar); U.clarSaved = 'Ответы сохранены'; }
     catch (e) { if (e.status === 401) return toLogin(); U.clarSaved = 'Не удалось сохранить на сервере. Ответы остались в этой вкладке.'; }
     if (el()) el().textContent = U.clarSaved;
-  }, 800);
+  }, 2000); // автосохранение реже: копия в браузере сохраняется сразу, серверу хватает паузы в наборе
 }
 async function clarAdvance(skip) {
   const qs = U.plan.clarifications?.questions || [], q = qs[U.ci];
@@ -388,6 +388,7 @@ async function clarAdvance(skip) {
 async function submitClar() {
   // «Пропустить» = «Не знаю»: шлюз принимает такой ответ и не делает из него факт
   if (!U.plan.clarifications?.questions?.length) return syncStep();
+  clearTimeout(clarT); // ответы уходят целиком: отложенное автосохранение уже не нужно
   const answers = Object.fromEntries(U.plan.clarifications.questions.map(q => [q.id, U.clar[q.id]?.trim() || 'Не знаю']));
   try {
     const r = await api.submitClarifications(U.planId, U.plan.version, answers);

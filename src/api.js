@@ -2,6 +2,13 @@
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
+// При 30 людях одновременно облако может отказывать (429) почти минуту подряд: терпим около 55 с
+export const RETRY_429 = 10;
+export const retryDelay = attempt => Math.min(1500 * attempt, 8000) * (0.8 + Math.random() * 0.4);
+/** Пауза перед n-м опросом статуса сборки (n с 0): 3 с, дальше реже, до 8 с; во фоновой вкладке 15 с.
+ *  Сборка идёт 1–4 минуты, частый опрос только занимает слоты облака у других пользователей. */
+export const pollDelay = (n, hidden = false) => hidden ? 15000 : Math.min(3000 * 1.25 ** n, 8000) * (0.85 + Math.random() * 0.3);
+
 export class HttpApi {
   constructor(base, fetchImpl = (...a) => fetch(...a), { sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
     this.base = base.replace(/\/$/, '');
@@ -21,8 +28,8 @@ export class HttpApi {
     for (let attempt = 1; ; attempt++) {
       try { return await this.once(method, path, body); }
       catch (e) {
-        if (e.status !== 429 || attempt >= 6) throw e;
-        await this.sleep(Math.min(1500 * attempt, 6000) * (0.8 + Math.random() * 0.4));
+        if (e.status !== 429 || attempt >= RETRY_429) throw e;
+        await this.sleep(retryDelay(attempt));
       }
     }
   }
