@@ -39,9 +39,9 @@ test('R3: stepFor ведёт открытый план на нужный шаг'
 
 test('R24: каждое содержательное поле направления попадает в один из пяти блоков', () => {
   const plan = snap.ready;
-  const service = new Set(['hypothesis_id', 'kb_card_id', 'weekly_minutes', 'reading_status']);
+  const service = new Set(['hypothesis_id', 'kb_card_id', 'weekly_minutes', 'reading_status', 'competency_ids']);
   for (const z of M.zones(plan)) {
-    const shown = new Set([0, 1, 2, 3, 4].flatMap(k => M.blockItems(plan, z, k).map(it => it.field)));
+    const shown = new Set([0, 1, 2, 3, 4].flatMap(k => M.blockItems(plan, z, k).flatMap(it => [it.field, ...(it.also || [])])));
     for (const [f, v] of Object.entries(z.direction)) {
       if (service.has(f) || v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
       assert.ok(shown.has(f), `поле ${f} зоны ${z.hid} не показано`);
@@ -94,11 +94,45 @@ test('changedTexts находит изменённый пункт блока', (
   assert.deepEqual(ch[0].op, { op: 'edit_field', hypothesis_id: hid, field: 'first_step_trigger' });
 });
 
-test('reviewText: к общей фразе добавляются причина и совет по непрошедшим правкам', () => {
-  const t = M.reviewText({ message: 'Правка пока не сохранена.', assessments: [
+test('tester-feedback F2: понятный текст отказа и кнопка «Сменить зону» только для другого навыка', () => {
+  const unclear = { message: 'Правка пока не сохранена.', assessments: [
     { status: 'aligned', reason: 'Подходит к зоне.' },
     { status: 'unclear', reason: 'Не виден результат.', suggestion: 'Добавь, сколько времени уходит на проверку.' },
-  ] });
-  assert.equal(t, 'Правка пока не сохранена. Не виден результат. Добавь, сколько времени уходит на проверку.');
+  ] };
+  assert.equal(M.reviewText(unclear), 'Не понятно, какой навык тренирует это действие: Не виден результат. Совет: Добавь, сколько времени уходит на проверку.');
+  assert.ok(!M.reviewHTML(unclear, 'h1').includes('Сменить зону'));
+  const other = { assessments: [{ status: 'different_zone', hypothesis_id: 'h2', reason: 'действие учит развивать людей, а не отдавать задачи.' }] };
+  assert.equal(M.reviewText(other), 'Это действие развивает другой навык: действие учит развивать людей, а не отдавать задачи. Если хочешь развивать его, смени зону.');
+  assert.ok(M.reviewHTML(other, 'h1').includes('data-act="zone-replace" data-hid="h2"'));
+  assert.ok(M.reviewHTML({ assessments: [{ status: 'different_zone', reason: 'x<y' }] }, 'h1').includes('data-hid="h1"'));
+  assert.ok(M.reviewHTML({ assessments: [{ status: 'different_zone', reason: 'x<y' }] }, 'h1').includes('x&lt;y'));
+  assert.equal(M.reviewText({ assessments: [{ status: 'unavailable', reason: 'сырой текст' }] }), 'Не удалось проверить связь действия с зоной. Правка не внесена, попробуй ещё раз.');
   assert.equal(M.reviewText(null), '');
+});
+
+test('tester-feedback F3: кнопки быстрых правок по полю', () => {
+  assert.deepEqual(M.chipsFor({ base: { op: 'set_list', field: 'reflection' } }), ['Короче', 'Добавить вопрос о прогрессе']);
+  assert.deepEqual(M.chipsFor({ base: { op: 'edit_field', field: 'basis' } }), ['Объяснить подробнее']);
+  assert.deepEqual(M.chipsFor({ base: { op: 'edit_step', index: 0 } }), ['Упростить действие', 'Уложить в 15 минут']);
+  assert.deepEqual(M.chipsFor({ base: { op: 'edit_field', field: 'feedback_plan' }, text: 'Спроси коллегу' }), ['Предложить другой формат']);
+  assert.deepEqual(M.chipsFor({ base: { op: 'edit_field', field: 'feedback_plan' }, text: 'Спроси наставника' }), ['Предложить другой формат', 'Без наставника']);
+  assert.deepEqual(M.chipsFor({ base: { op: 'edit_field', field: 'unknown' } }), []);
+});
+
+test('tester-feedback F4–F6: подписи полей и навык под названием зоны', () => {
+  const plan = snap.ready, z = M.zones(plan)[0];
+  const items = M.blockItems(plan, z, 0);
+  assert.ok(!items.some(it => it.label === 'Навык'));
+  assert.equal(items.filter(it => it.label === 'Почему эта зона').length <= 1, true);
+  if (z.direction.basis) assert.ok(items.some(it => it.field === 'basis' && it.label === 'Что видно в материалах'));
+  if (z.direction.first_month?.length) assert.ok(M.blockItems(plan, z, 1).some(it => it.field === 'first_month' && it.label === 'Как начать: первые недели'));
+});
+
+test('tester-feedback F10: «новая роль» требует описания и уходит как new_role', () => {
+  const choice = [M.NEW_ROLE, 0, 0, 0, 0];
+  assert.equal(M.answered(0, choice, ['', '', '', '', '']), false);
+  assert.ok(M.needsText(0, M.NEW_ROLE) && !M.needsText(1, M.NEW_ROLE));
+  const own = ['Руководитель группы аналитики', '', '', '', ''];
+  assert.equal(M.answered(0, choice, own), true);
+  assert.deepEqual(M.answersBody(choice, own).goal, { type: 'new_role', text: 'Руководитель группы аналитики' });
 });
