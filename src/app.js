@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.0';
-import * as M from './model.js?v=v12.0';
-import * as V from './views.js?v=v12.0';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.1';
+import * as M from './model.js?v=v12.1';
+import * as V from './views.js?v=v12.1';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -38,7 +38,7 @@ async function fail(e, { editing = false } = {}) {
   if (editing && e?.status === 409 && U.planId) {
     await reloadPlan().catch(() => {});
     // 409 бывает и во время сборки: тогда это не другая вкладка, показываем ответ шлюза
-    toast(U.plan?.active_job ? e.message : 'План изменился в другой вкладке. Загружаю актуальную версию.');
+    toast(U.plan?.active_job ? 'Подожди, пока план соберётся.' : 'План изменился в другой вкладке. Загружаю актуальную версию.');
     render(); return;
   }
   toast(e?.message || 'Что-то пошло не так');
@@ -220,7 +220,7 @@ async function startDemo() {
 }
 
 async function openPlan(id, { quiet = false } = {}) {
-  ++pollToken;
+  ++pollToken; ++bgToken;
   let r;
   try { r = await api.getPlan(id); }
   catch (e) {
@@ -235,6 +235,7 @@ async function openPlan(id, { quiet = false } = {}) {
   if (r.plan.active_job) {
     try {
       const { job } = await api.job(r.plan.active_job);
+      if (['queued', 'running'].includes(job.status) && job.phase === 'directions' && M.stepFor(r.plan) === 'work') { goForPlan(); bgPoll(job.job_id); return true; } // Z4
       if (['queued', 'running'].includes(job.status)) { U.phase = job.phase || 'clarify'; poll(job.job_id); return true; }
       if (job.status === 'failed' && !r.plan.build_status) { U.job = job; U.step = 'build'; render(); return true; }
     } catch { /* статус задачи не важен для открытия плана */ }
@@ -364,6 +365,33 @@ async function poll(jobId) {
   }
 }
 
+let bgToken = 0;
+/** backlog-2026-12-17 Z3, Z4: зоны достраиваются в очереди, экран плана остаётся; недостающие зоны — «Готовлю зону…» */
+async function bgPoll(jobId) {
+  if (!jobId) return;
+  const token = ++bgToken;
+  U.bgJob = jobId;
+  U.zoneBusy = new Set(U.plan?.missing_directions || []);
+  render();
+  let n = 0, fails = 0;
+  while (token === bgToken) {
+    await sleep(pollDelay(n++, document.hidden));
+    if (token !== bgToken) return;
+    let job;
+    try { ({ job } = await api.job(jobId)); fails = 0; }
+    catch (e) { if (e.status === 401) return toLogin(); if (++fails <= 3) continue; break; }
+    if (['queued', 'running'].includes(job.status)) continue;
+    if (['failed', 'partial'].includes(job.status)) toast(job.error || 'Не все зоны удалось собрать. Нажми «Собрать ещё раз» в зоне.');
+    break;
+  }
+  if (token !== bgToken) return;
+  U.bgJob = null; U.zoneBusy = new Set();
+  await reloadPlan().catch(() => {});
+  render();
+}
+/** Ответ правки: если шлюз поставил досборку зон, ждать её в фоне (Z3) */
+const afterEdit = r => { if (r?.job_id) bgPoll(r.job_id); };
+
 async function rebuild() {
   try {
     const p = U.plan;
@@ -376,16 +404,20 @@ async function rebuild() {
 
 // ---------------------------------------------------------------- открытые вопросы (R16, R17)
 
-let clarT;
+let clarT, clarSaving = null, clarSent = null; // clarSent: план, для которого уже нажато «Дальше» на последнем вопросе
 function saveClar() {
   if (!U.plan?.clarifications?.questions?.length) return;
   store.set(`ipr_clar_${U.planId}_${U.plan.version}`, U.clar);
   clearTimeout(clarT);
-  clarT = setTimeout(async () => {
+  clarT = setTimeout(() => {
+    if (clarSent === `${U.planId}_${U.plan.version}`) return; // backlog-2026-12-17 A1: после «Дальше» PUT не уходит
+    const key = `${U.planId}_${U.plan.version}`;
     const el = () => $('.saved');
-    try { await api.saveClarifications(U.planId, U.plan.version, U.clar); U.clarSaved = 'Ответы сохранены'; }
-    catch (e) { if (e.status === 401) return toLogin(); U.clarSaved = 'Не удалось сохранить на сервере. Ответы остались в этой вкладке.'; }
-    if (el()) el().textContent = U.clarSaved;
+    clarSaving = (async () => {
+      try { await api.saveClarifications(U.planId, U.plan.version, U.clar); if (clarSent !== key) U.clarSaved = 'Ответы сохранены'; }
+      catch (e) { if (clarSent === key) return; if (e.status === 401) return toLogin(); U.clarSaved = 'Не удалось сохранить на сервере. Ответы остались в этой вкладке.'; } // A2
+      if (clarSent !== key && el()) el().textContent = U.clarSaved;
+    })();
   }, 2000); // автосохранение реже: копия в браузере сохраняется сразу, серверу хватает паузы в наборе
 }
 async function clarAdvance(skip) {
@@ -399,12 +431,15 @@ async function submitClar() {
   // «Пропустить» = «Не знаю»: шлюз принимает такой ответ и не делает из него факт
   if (!U.plan.clarifications?.questions?.length) return syncStep();
   clearTimeout(clarT); // ответы уходят целиком: отложенное автосохранение уже не нужно
+  clarSent = `${U.planId}_${U.plan.version}`;
+  await clarSaving?.catch(() => {}); // A1: уже ушедший PUT должен закончиться до POST, иначе он затрёт поставленную сборку
+  clarSaving = null;
   const answers = Object.fromEntries(U.plan.clarifications.questions.map(q => [q.id, U.clar[q.id]?.trim() || 'Не знаю']));
   try {
     const r = await api.submitClarifications(U.planId, U.plan.version, answers);
     U.phase = 'finalize';
     poll(r.job_id);
-  } catch (e) { if (await resumeJob(e)) { U.phase = 'finalize'; return; } fail(e, { editing: true }); }
+  } catch (e) { if (await resumeJob(e)) { U.phase = 'finalize'; return; } clarSent = null; fail(e, { editing: true }); } // отправка не прошла: автосохранение снова нужно
 }
 
 // ---------------------------------------------------------------- правки плана
@@ -416,6 +451,7 @@ async function applyOps(ops, label) {
     if (r.action_review) return { review: M.reviewHTML(r.action_review, ops.find(o => o.hypothesis_id)?.hypothesis_id) };
     setPlan(r.plan); render();
     if (r.rejected?.length) toast(`Не применено: ${r.rejected[0].why}`);
+    afterEdit(r);
     return r;
   } catch (e) { await fail(e, { editing: true }); return null; }
 }
@@ -503,7 +539,7 @@ ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button da
         const r = await api.tutor(U.planId, msg, { hid, base: item.base });
         if (r.action_review) { turns.push([q.trim(), M.reviewText(r.action_review), M.reviewHTML(r.action_review, hid)]); }
         else {
-          if (r.plan && r.plan.version !== before) { if (v0 == null) v0 = before; setPlan(r.plan); render(); }
+          if (r.plan && r.plan.version !== before) { if (v0 == null) v0 = before; setPlan(r.plan); render(); afterEdit(r); }
           tutorText = textOf(U.plan, item.base);
           result = tutorText;
           turns.push([q.trim(), tutorText === item.text ? `${r.reply || ''} Этот пункт ИИ не изменил.`.trim() : r.reply || '']);
@@ -541,7 +577,7 @@ async function changeZones(selected, busyKey, ops = null) {
   U.zoneBusy = new Set([busyKey]); closeModal(); render();
   try {
     const r = ops ? await api.ops(U.planId, ops, 'своя зона') : await api.setAnswer(U.planId, 'prio', { selected });
-    if (r.action_review) toast(M.reviewText(r.action_review)); else setPlan(r.plan);
+    if (r.action_review) toast(M.reviewText(r.action_review)); else { setPlan(r.plan); if (r.job_id) return bgPoll(r.job_id); }
   } catch (e) {
     if (e.status === 401) return toLogin();
     toast(e.timeout ? 'Зона строится дольше обычного. Проверь план через минуту.' : e.message);
@@ -663,7 +699,7 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
         say(false, r.reply || 'План не изменился.');
         if (r.demo_examples) showDemoChips();
       } else {
-        setPlan(r.plan); render();
+        setPlan(r.plan); render(); afterEdit(r);
         const changed = z ? M.changedTexts(before, r.plan, z.hid, k) : [];
         pending = { v0, changed, message: v, k, reply: r.reply, changes: r.changes || [], zoneLabel: z ? `${M.BLOCKS[k]} · ${M.zoneTitle(z)}` : '' };
         say(false, `${r.reply || 'ИИ подготовил правку.'} Выбери, куда внести уточнение, и проверь формулировку.`);
@@ -747,11 +783,11 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
         return err('Задачи квартала пересобирают план. Сохрани их отдельно от других изменений.');
       }
       // Ответы и задачи шлюз принимает только у собранного плана, поэтому они идут первыми
-      let jobId = null;
+      let jobId = null, dirJob = null; // dirJob: досборка зон после ответа (Z3)
       if (canAnswers) {
         for (let i = 0; i < 5; i++) {
           const a = M.answerValue(i, choice, own), b = M.answerValue(i, d.choice, d.own);
-          if (a !== undefined && JSON.stringify(a) !== JSON.stringify(b)) { const r = await api.setAnswer(U.planId, M.ANSWER_KEYS[i], a); setPlan(r.plan); }
+          if (a !== undefined && JSON.stringify(a) !== JSON.stringify(b)) { const r = await api.setAnswer(U.planId, M.ANSWER_KEYS[i], a); setPlan(r.plan); if (r.job_id) dirJob = r.job_id; }
         }
         if (tasksChanged) { const r = await api.replaceTasks(U.planId, U.plan.version, tasks); jobId = r.job_id || null; }
       }
@@ -767,6 +803,7 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
       draftFromPlan(U.plan);
       closeModal();
       if (jobId) { U.phase = 'finalize'; poll(jobId); return; }
+      if (dirJob) bgPoll(dirJob);
       if (['work', 'final', 'clarify'].includes(U.step)) syncStep();
     } catch (x) {
       btn.disabled = false; btn.textContent = 'Сохранить изменения';

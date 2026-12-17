@@ -225,3 +225,17 @@ test('литература R15, R19–R22: книги с главами и кн�
   const b = { id: 'x', t: EVIL, d: EVIL, chapters: [{ title: EVIL, why: EVIL }] };
   assert.ok(!V.booksHTML(z, { books: [b], state: 'books', rejected: 0 }, true).includes('<img'));
 });
+
+test('backlog-2026-12-17 Z3: зона, которую достраивает очередь, показывает «Готовлю зону…», а не «Не достроена»', () => {
+  const plan = structuredClone(snap.ready);
+  const hid = plan.selected[1];
+  plan.directions = plan.directions.filter(d => d.hypothesis_id !== hid);
+  plan.missing_directions = [hid];
+  plan.build_status = 'partial';
+  const busy = V.workHTML({ plan, zoneBusy: new Set([hid]), hint: '' }, 0, '');
+  assert.ok(busy.includes('Готовлю зону'));
+  assert.ok(!busy.includes('Не достроена'));
+  assert.ok(!busy.includes('data-act="zone-add"') && !busy.includes('data-act="zone-replace"')); // правки зон недоступны, пока идёт задача
+  const idle = V.workHTML({ plan, zoneBusy: new Set(), hint: '' }, 0, '');
+  assert.ok(idle.includes('Не достроена'));
+});
