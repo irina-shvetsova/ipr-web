@@ -381,7 +381,7 @@ async function bgPoll(jobId) {
     try { ({ job } = await api.job(jobId)); fails = 0; }
     catch (e) { if (e.status === 401) return toLogin(); if (++fails <= 3) continue; break; }
     if (['queued', 'running'].includes(job.status)) continue;
-    if (['failed', 'partial'].includes(job.status)) toast(job.error || 'Не все зоны удалось собрать. Нажми «Собрать ещё раз» в зоне.');
+    if (['failed', 'partial'].includes(job.status)) toast(job.error || 'Не все зоны удалось собрать. Нажми «Дополнить» в зоне.');
     break;
   }
   if (token !== bgToken) return;
@@ -575,14 +575,15 @@ function addStepDialog(hid) {
 
 async function changeZones(selected, busyKey, ops = null) {
   U.zoneBusy = new Set([busyKey]); closeModal(); render();
+  let queued = false; // зону достраивает очередь: отметку «Готовлю зону…» снимает bgPoll, а не finally (Z3)
   try {
     const r = ops ? await api.ops(U.planId, ops, 'своя зона') : await api.setAnswer(U.planId, 'prio', { selected });
-    if (r.action_review) toast(M.reviewText(r.action_review)); else { setPlan(r.plan); if (r.job_id) return bgPoll(r.job_id); }
+    if (r.action_review) toast(M.reviewText(r.action_review)); else { setPlan(r.plan); if (r.job_id) { queued = true; bgPoll(r.job_id); } }
   } catch (e) {
     if (e.status === 401) return toLogin();
     toast(e.timeout ? 'Зона строится дольше обычного. Проверь план через минуту.' : e.message);
     await reloadPlan().catch(() => {});
-  } finally { U.zoneBusy = new Set(); render(); }
+  } finally { if (!queued) { U.zoneBusy = new Set(); render(); } }
 }
 function zoneDialog(replaceHid = null) {
   const opts = M.zoneOptions(U.plan);
