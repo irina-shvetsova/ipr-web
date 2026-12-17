@@ -44,6 +44,8 @@ export function chipsFor(item) {
 /** Прошедшее время сборки «M:SS» (tester-feedback F7) */
 export const elapsedText = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 export const SLOW_BUILD_MS = 5 * 60 * 1000;
+/** F8: первая известная причина из build_problems или '' */
+export const buildReason = plan => Object.values(plan?.build_problems || {}).flat().find(x => typeof x === 'string' && x.trim()) || '';
 
 /** Сколько зон собрано (F8): { ready, total } */
 export function builtCount(plan) {

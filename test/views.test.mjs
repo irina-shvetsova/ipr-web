@@ -187,6 +187,8 @@ test('tester-feedback F8: итог сборки и баннер частично
   assert.ok(V.buildHTML(baseU({ built: { ready: 1, total: 2 } })).includes('Собрано зон: 1 из 2'));
   const none = V.buildHTML(baseU({ built: { ready: 0, total: 2 } }));
   assert.ok(none.includes('Не получилось собрать план') && none.includes('data-act="rebuild"'));
+  const why = V.buildHTML(baseU({ built: { ready: 0, total: 2 }, plan: { build_problems: { 'direction h1': ['модель не ответила за 60 с'] } } }));
+  assert.ok(why.includes('модель не ответила за 60 с'));
   const plan = structuredClone(snap.ready); plan.build_status = 'partial';
   assert.match(V.bannersHTML(plan), /Собрано зон: \d+ из \d+/);
   plan.selected = []; assert.equal(V.bannersHTML(plan), '');
@@ -216,6 +218,10 @@ test('литература R15, R19–R22: книги с главами и кн�
   assert.ok(V.booksHTML(z, { books: [], state: 'none', rejected: 0 }, false).includes('По этой теме в каталоге пока нет книг'));
   assert.ok(V.booksHTML(z, { books: [], state: 'unpicked', rejected: 0 }, true).includes('data-act="books-pick"'));
   assert.equal(V.booksHTML(z, { books: [], state: 'unpicked', rejected: 0 }, false), '');
+  // E8: во время сборки кнопка недоступна заранее, с подсказкой
+  const busy = V.booksHTML(z, { books: [], state: 'unpicked', rejected: 0 }, true, true);
+  assert.ok(/data-act="books-pick"[^>]* disabled/.test(busy) && busy.includes('Подожди, пока план соберётся.'));
+  assert.ok(!V.booksHTML(z, { books: [], state: 'unpicked', rejected: 0 }, true).includes('disabled'));
   const b = { id: 'x', t: EVIL, d: EVIL, chapters: [{ title: EVIL, why: EVIL }] };
   assert.ok(!V.booksHTML(z, { books: [b], state: 'books', rejected: 0 }, true).includes('<img'));
 });

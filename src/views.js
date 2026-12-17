@@ -2,7 +2,7 @@
 import {
   esc, n2, needsText, NEW_ROLE, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
   zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, summary, liveSteps,
-  quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, BOOKS_EXHAUSTED, BOOKS_NONE,
+  quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, buildReason, BOOKS_EXHAUSTED, BOOKS_NONE,
 } from './model.js?v=v12.0';
 
 export const ICON = {
@@ -99,7 +99,7 @@ export function buildHTML(U) {
   if (j?.status === 'failed') return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Сборка остановлена</h1><p>${esc(j.error || 'Сервис не завершил сборку.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Повторить сборку →</button></div></div>`;
   if (U.built) {
     const { ready, total } = U.built;
-    if (!ready) return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Не получилось собрать план</h1><p>${esc(U.plan?.build_error || 'ИИ не смог построить ни одной зоны развития.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Собрать ещё раз →</button></div></div>`;
+    if (!ready) return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Не получилось собрать план</h1><p>${esc(buildReason(U.plan) || 'ИИ не смог построить ни одной зоны развития.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Собрать ещё раз →</button></div></div>`;
     return `<div class=question role=status>${U.hint}<span class=cap>Сборка завершена</span><h1 tabindex=-1>План готов</h1><p>${ready === total ? `Собрано зон развития: ${esc(ready)}.` : `Собрано зон: ${esc(ready)} из ${esc(total)}. Недостающие можно дополнить в плане.`}</p><div class=actions><span></span><button class=btn data-act="open-plan">Открыть план →</button></div></div>`;
   }
   const steps = j?.steps?.length ? j.steps : ['Отправляю данные'];
@@ -135,10 +135,10 @@ function evidenceHTML(plan, z, open) {
 }
 
 /** Книги зоны (learning-literature-catalog R15, R19–R22, R25): в документе без кнопок */
-export function booksHTML(z, r, edit) {
+export function booksHTML(z, r, edit, building = false) {
   const hid = `data-hid="${esc(z.hid)}"`;
   const head = '<div class=row><small>Литература</small></div>';
-  if (r.state === 'unpicked') return edit ? `<div class="section books">${head}<button type=button class=plus data-act="books-pick" ${hid}>Подобрать литературу</button><p class=err role=alert></p></div>` : '';
+  if (r.state === 'unpicked') return edit ? `<div class="section books">${head}<button type=button class=plus data-act="books-pick" ${hid}${building ? ' disabled' : ''}>Подобрать литературу</button>${building ? '<p class=hint>Подожди, пока план соберётся.</p>' : ''}<p class=err role=alert></p></div>` : '';
   if (r.state === 'exhausted' || (r.state === 'books' && !r.books.length)) return `<div class="section books">${head}<p>${esc(BOOKS_EXHAUSTED)}</p>${edit && r.rejected ? `<button type=button class=link data-act="books-restore" ${hid}>Вернуть отложенные книги</button>` : ''}</div>`;
   if (r.state !== 'books') return `<div class="section books">${head}<p>${esc(BOOKS_NONE)}</p></div>`;
   return `<div class="section books">${head}${r.books.map(b => `<div class=book><p><b>${esc(b.t)}</b></p>${b.d ? `<p>${esc(b.d)}</p>` : ''}${b.chapters?.length ? `<small>Полезные главы</small><ul class=plain>${b.chapters.map(c => `<li>«${esc(c.title)}»${c.why ? ` — ${esc(c.why)}` : ''}</li>`).join('')}</ul>` : ''}${edit ? `<div class=bookActs><button type=button class=link data-act="book-read" ${hid} data-book="${esc(b.id)}">Уже читал(а)</button><button type=button class=link data-act="book-reject" ${hid} data-book="${esc(b.id)}">Не подходит</button></div>` : ''}</div>`).join('')}</div>`;
@@ -155,7 +155,7 @@ export function fieldsHTML(plan, z, k, { edit = true, zi = 0, skip = [], steps =
     if (it.kind === 'steps') {
       return head + `<div class=section><div class=row><small>${esc(it.label)}</small></div>${it.value.map(s => `<div class=stepRow><p>${esc(s.text)}${s.minutes ? ` <small class=min>~${esc(s.minutes)} мин</small>` : ' <small class=min>время не указано</small>'}</p>${edit ? editBtn(`data-hid="${esc(z.hid)}" data-step="${s.index}"`) : ''}</div>`).join('')}</div>`;
     }
-    if (it.kind === 'books') return booksHTML(z, it.value, edit);
+    if (it.kind === 'books') return booksHTML(z, it.value, edit, !!plan?.active_job);
     const body = it.kind === 'list' ? listHTML(it.value) : `<p${it.big ? ' style="font-size:26px"' : ''}>${esc(it.value)}</p>${it.sub ? `<p class=skill>${esc(it.sub)}</p>` : ''}`;
     return head + `<div class=section><div class=row><small>${esc(it.label)}</small>${edit && it.editable ? editBtn(a) : ''}</div>${body}</div>`;
   });
