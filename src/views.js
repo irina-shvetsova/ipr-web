@@ -1,9 +1,9 @@
 // HTML экранов и окон по макету v10. Весь текст из плана и ввода проходит через esc (R4).
 import {
-  esc, n2, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
+  esc, n2, needsText, NEW_ROLE, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
   zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, summary, liveSteps,
-  quarterPeriod, versionDate, docSources, timeline, firstSentence,
-} from './model.js?v=v11.9';
+  quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, BOOKS_EXHAUSTED, BOOKS_NONE,
+} from './model.js?v=v12.0';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
@@ -88,7 +88,7 @@ export function questionHTML(U, i) {
   const q = QUESTIONS[i], d = U.d;
   const opts = [...q.slice(2), ...(hasOwn(i) ? ['Свой вариант'] : [])];
   const last = i === 4 ? (d.files.some(f => f.kind === '360') ? 'Подготовить вопросы по 360°' : 'К зонам развития') : 'Далее';
-  return `<div class=question>${U.hint}${intro(i, 5)}<h1 tabindex=-1>${esc(q[0])}</h1><p style="overflow-wrap:anywhere">${esc(q[1])}</p>${opts.map((v, j) => `<button class="opt ${d.choice[i] === j ? 'on' : ''}" aria-pressed="${d.choice[i] === j}" data-act="choose" data-i="${i}" data-j="${j}"><span class=num>${n2(j)}</span>${esc(v)}<span>${d.choice[i] === j ? '✓' : ''}</span></button>`).join('')}${d.choice[i] === OWN && hasOwn(i) ? `<textarea id=own aria-label="Свой ответ" placeholder="Напиши свой ответ" data-bind="own" data-i="${i}">${esc(d.own[i])}</textarea>` : ''}${actions(i ? 'Назад' : 'Назад', last, 'next')}</div>`;
+  return `<div class=question>${U.hint}${intro(i, 5)}<h1 tabindex=-1>${esc(q[0])}</h1><p style="overflow-wrap:anywhere">${esc(q[1])}</p>${opts.map((v, j) => `<button class="opt ${d.choice[i] === j ? 'on' : ''}" aria-pressed="${d.choice[i] === j}" data-act="choose" data-i="${i}" data-j="${j}"><span class=num>${n2(j)}</span>${esc(v)}<span>${d.choice[i] === j ? '✓' : ''}</span></button>`).join('')}${needsText(i, d.choice[i]) ? (i === 0 && d.choice[i] === NEW_ROLE ? `<label for=own>Какая это роль и что в ней будет по-другому?</label><textarea id=own maxlength=500 placeholder="Например: руководитель группы аналитики, буду распределять задачи и отвечать за сроки команды" data-bind="own" data-i="${i}">${esc(d.own[i])}</textarea>` : `<textarea id=own aria-label="Свой ответ" placeholder="Напиши свой ответ" data-bind="own" data-i="${i}">${esc(d.own[i])}</textarea>`) : ''}${actions(i ? 'Назад' : 'Назад', last, 'next')}</div>`;
 }
 
 /** Ход сборки (R15), а также ошибки цепочки создания плана (R14) */
@@ -97,11 +97,16 @@ export function buildHTML(U) {
   if (U.chainError) return `<div class=question role=alert>${U.hint}<span class=cap>План не создан до конца</span><h1 tabindex=-1>Не получилось отправить данные</h1><p>${esc(U.chainError)}</p><p>Повтор продолжит с этого места, второй план не появится.</p><div class=actions><button data-act="back">← К вопросам</button><button class=btn data-act="chain-retry">Повторить →</button></div></div>`;
   if (U.pollError) return `<div class=question role=alert>${U.hint}<span class=cap>Связь с сервером</span><h1 tabindex=-1>Не удалось узнать статус</h1><p>${esc(U.pollError)}</p><p>Сборка может продолжаться на сервере.</p><div class=actions><span></span><button class=btn data-act="poll-again">Проверить статус →</button></div></div>`;
   if (j?.status === 'failed') return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Сборка остановлена</h1><p>${esc(j.error || 'Сервис не завершил сборку.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Повторить сборку →</button></div></div>`;
+  if (U.built) {
+    const { ready, total } = U.built;
+    if (!ready) return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Не получилось собрать план</h1><p>${esc(U.plan?.build_error || 'ИИ не смог построить ни одной зоны развития.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Собрать ещё раз →</button></div></div>`;
+    return `<div class=question role=status>${U.hint}<span class=cap>Сборка завершена</span><h1 tabindex=-1>План готов</h1><p>${ready === total ? `Собрано зон развития: ${esc(ready)}.` : `Собрано зон: ${esc(ready)} из ${esc(total)}. Недостающие можно дополнить в плане.`}</p><div class=actions><span></span><button class=btn data-act="open-plan">Открыть план →</button></div></div>`;
+  }
   const steps = j?.steps?.length ? j.steps : ['Отправляю данные'];
   const cur = j?.current ?? 0;
   const has360 = U.d.files.some(f => f.kind === '360') || (U.uploaded || []).some(m => m.type_hint === '360');
   const final = U.phase === 'finalize';
-  return `<div class=question role=status aria-live=polite>${U.hint}<span class=cap>${final ? 'Ответы получены' : 'Первые 5 вопросов пройдены'}</span><h1 style="margin-top:22px" tabindex=-1>${final ? 'ИИ собирает план развития' : has360 ? 'ИИ готовит вопросы по отчёту 360°' : 'ИИ готовит вопросы по твоим материалам'}</h1><p>${final ? 'Учитываем ответы, выбираем зоны развития и пишем действия на квартал.' : 'Сопоставляем материалы с твоей ролью, задачами, рабочей ситуацией и пятью ответами. Затем могут появиться вопросы со свободным ответом.'}</p><div class=building></div><ul class=steps>${steps.map((s, i) => `<li class="${i < cur ? 'done' : i === cur ? 'now' : ''}"><span>${i < cur ? '✓' : n2(i)}</span>${esc(s)}</li>`).join('')}</ul></div>`;
+  return `<div class=question role=status aria-live=polite>${U.hint}<span class=cap>${final ? 'Ответы получены' : 'Первые 5 вопросов пройдены'}</span><h1 style="margin-top:22px" tabindex=-1>${final ? 'ИИ собирает план развития' : has360 ? 'ИИ готовит вопросы по отчёту 360°' : 'ИИ готовит вопросы по твоим материалам'}</h1><p>${final ? 'Учитываем ответы, выбираем зоны развития и пишем действия на квартал.' : 'Сопоставляем материалы с твоей ролью, задачами, рабочей ситуацией и пятью ответами. Затем могут появиться вопросы со свободным ответом.'}</p><p class=eta>Обычно это занимает около 2 минут · <span id=elapsed>Прошло: ${elapsedText(Date.now() - (U.buildStart || Date.now()))}</span></p><p class=hint id=slowBuild${Date.now() - (U.buildStart || Date.now()) > SLOW_BUILD_MS ? '' : ' hidden'}>Дольше обычного. Можно закрыть страницу — план сохранится, вернись к нему позже.</p><div class=building></div><ul class=steps>${steps.map((s, i) => `<li class="${i < cur ? 'done' : i === cur ? 'now' : ''}"><span>${i < cur ? '✓' : n2(i)}</span>${esc(s)}</li>`).join('')}</ul></div>`;
 }
 
 /** Открытые вопросы шлюза (R16, R17, E8) */
@@ -120,13 +125,23 @@ export function clarifyHTML(U) {
 
 // ---------------------------------------------------------------- шаг 3 и 4
 
-const editBtn = (attrs, title = 'Обсудить с ИИ или изменить вручную') => `<button class="link editChat" aria-haspopup="dialog" title="${title}" data-act="edit" ${attrs}>${ICON.edit}Изменить</button>`;
+const editBtn = (attrs, title = 'Изменить: обсудить с ИИ или вручную') => `<button class="link editChat" aria-haspopup="dialog" aria-label="Изменить" title="${title}" data-act="edit" ${attrs}>${ICON.pen}</button>`;
 const listHTML = items => `<ul class=plain>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
 
 function evidenceHTML(plan, z, open) {
   const ev = evidence(plan, z);
   if (!ev) return '';
   return `<details class=basis${open ? ' open' : ''}><summary>На чём основано</summary>${ev.statement ? `<p>${esc(ev.statement)}</p>` : ''}${ev.supports.length ? `<small>Опоры из материалов</small><ul class=plain>${ev.supports.map(s => `<li>«${esc(s.text)}»${s.source ? ` <small>— ${esc(s.source)}</small>` : ''}</li>`).join('')}</ul>` : ''}${ev.alternative ? `<small>Другое объяснение</small><p>${esc(ev.alternative)}</p>` : ''}${ev.links.length ? `<small>Связи</small>${listHTML(ev.links)}` : ''}</details>`;
+}
+
+/** Книги зоны (learning-literature-catalog R15, R19–R22, R25): в документе без кнопок */
+export function booksHTML(z, r, edit) {
+  const hid = `data-hid="${esc(z.hid)}"`;
+  const head = '<div class=row><small>Литература</small></div>';
+  if (r.state === 'unpicked') return edit ? `<div class="section books">${head}<button type=button class=plus data-act="books-pick" ${hid}>Подобрать литературу</button><p class=err role=alert></p></div>` : '';
+  if (r.state === 'exhausted' || (r.state === 'books' && !r.books.length)) return `<div class="section books">${head}<p>${esc(BOOKS_EXHAUSTED)}</p>${edit && r.rejected ? `<button type=button class=link data-act="books-restore" ${hid}>Вернуть отложенные книги</button>` : ''}</div>`;
+  if (r.state !== 'books') return `<div class="section books">${head}<p>${esc(BOOKS_NONE)}</p></div>`;
+  return `<div class="section books">${head}${r.books.map(b => `<div class=book><p><b>${esc(b.t)}</b></p>${b.d ? `<p>${esc(b.d)}</p>` : ''}${b.chapters?.length ? `<small>Полезные главы</small><ul class=plain>${b.chapters.map(c => `<li>«${esc(c.title)}»${c.why ? ` — ${esc(c.why)}` : ''}</li>`).join('')}</ul>` : ''}${edit ? `<div class=bookActs><button type=button class=link data-act="book-read" ${hid} data-book="${esc(b.id)}">Уже читал(а)</button><button type=button class=link data-act="book-reject" ${hid} data-book="${esc(b.id)}">Не подходит</button></div>` : ''}</div>`).join('')}</div>`;
 }
 
 /** Пункты блока k одной зоны. edit=false — документ (шаг 4, руководитель, Word) */
@@ -140,10 +155,8 @@ export function fieldsHTML(plan, z, k, { edit = true, zi = 0, skip = [], steps =
     if (it.kind === 'steps') {
       return head + `<div class=section><div class=row><small>${esc(it.label)}</small></div>${it.value.map(s => `<div class=stepRow><p>${esc(s.text)}${s.minutes ? ` <small class=min>~${esc(s.minutes)} мин</small>` : ' <small class=min>время не указано</small>'}</p>${edit ? editBtn(`data-hid="${esc(z.hid)}" data-step="${s.index}"`) : ''}</div>`).join('')}</div>`;
     }
-    if (it.kind === 'book') {
-      return `<div class=section><div class=row><small>${esc(it.label)}</small>${edit ? `<span class=bookActs>${it.exhausted ? '' : `<button class=link data-act="book-next" data-hid="${esc(z.hid)}">Другая книга</button>`}<button class=link data-act="book-remove" data-hid="${esc(z.hid)}">Убрать</button></span>` : ''}</div><p><b>${esc(it.value.t)}</b></p>${it.value.d ? `<p>${esc(it.value.d)}</p>` : ''}</div>`;
-    }
-    const body = it.kind === 'list' ? listHTML(it.value) : `<p${it.big ? ' style="font-size:26px"' : ''}>${esc(it.value)}</p>`;
+    if (it.kind === 'books') return booksHTML(z, it.value, edit);
+    const body = it.kind === 'list' ? listHTML(it.value) : `<p${it.big ? ' style="font-size:26px"' : ''}>${esc(it.value)}</p>${it.sub ? `<p class=skill>${esc(it.sub)}</p>` : ''}`;
     return head + `<div class=section><div class=row><small>${esc(it.label)}</small>${edit && it.editable ? editBtn(a) : ''}</div>${body}</div>`;
   });
   return out.join('') + (k === 0 ? evidenceHTML(plan, z, basisOpen) : '') + (edit && k === 1 ? `<button class=link data-act="step-add" data-hid="${esc(z.hid)}">+ Добавить действие</button>` : '');
@@ -179,7 +192,10 @@ function workloadHTML(plan) {
 
 export function bannersHTML(plan) {
   if (plan.build_status === 'materials_changed') return '<div class=banner role=status><p>Данные изменились. Готовые блоки остались прежними.</p><button class=plus data-act="rebuild">Пересобрать план</button></div>';
-  if (plan.build_status === 'partial') return '<div class=banner role=status><p>План собран частично.</p><button class=plus data-act="retry-directions">Дополнить план</button></div>';
+  if (plan.build_status === 'partial') {
+    const { ready, total } = builtCount(plan);
+    return ready ? `<div class=banner role=status><p>План собран частично. Собрано зон: ${esc(ready)} из ${esc(total)}.</p><button class=plus data-act="retry-directions">Дополнить план</button></div>` : '';
+  }
   return '';
 }
 
@@ -235,7 +251,7 @@ const pairsHTML = plan => {
 const whyLine = d => firstSentence(d.selection_reason) || firstSentence(d.basis);
 
 function tilesHTML(plan) {
-  return `<div class=tiles>${zones(plan).map((z, i) => {
+  return `<div class=tiles style="--cols:${Math.min(3, Math.max(1, zones(plan).length))}">${zones(plan).map((z, i) => {
     const d = z.direction;
     if (z.missing) return `<div class=tileCell><div class="tile off"><span class=tileNum>${n2(i)}</span><b>${esc(z.hypothesis?.topic || zoneTitle(z))}</b><small>Зона не достроена</small></div></div>`;
     const why = whyLine(d);
@@ -250,7 +266,7 @@ function loadBarHTML(plan) {
   const sum = segs.reduce((a, s) => a + s.m, 0);
   const scale = Math.max(sum, w.budget) || 1;
   const pct = x => `${Math.round(x / scale * 1000) / 10}%`;
-  return `<div class="loadBar${w.over ? ' over' : ''}"><small>Нагрузка в неделю</small><div class=bar>${segs.map(s => `<i class=t${s.i % 3 + 1} style="width:${pct(s.m)}" title="${esc(s.t)}: ${esc(s.m)} мин"></i>`).join('')}<b class=budget style="left:${pct(w.budget)}" aria-hidden=true></b></div><p class=loadCap>План: до ${esc(w.peak)} мин в неделю · бюджет ${esc(w.budget)} мин</p>${w.over ? '<p class=loadCap>План больше бюджета: сократи действия или выбери больше времени</p>' : ''}</div>`;
+  return `<div class="loadBar${w.over ? ' over' : ''}"><small>Нагрузка в неделю</small><div class=bar>${segs.map(s => `<i class=t${s.i % 3 + 1} style="width:${pct(s.m)}" title="${esc(s.t)}: ${esc(s.m)} мин"></i>`).join('')}<b class=budget style="left:${pct(w.budget)}" aria-hidden=true></b></div><p class=loadCap>План: до ${esc(w.peak)} мин в неделю · твоё время ${esc(w.budget)} мин в неделю</p>${w.over ? '<p class=loadCap>План не помещается в твоё время: сократи действия или выбери больше времени</p>' : ''}</div>`;
 }
 
 const stepCard = s => `<div class=stepCard><p>${esc(s.text)}</p>${minutes(s.minutes) ? `<small>${minutes(s.minutes)}</small>` : ''}</div>`;
@@ -271,7 +287,7 @@ function zonePageHTML(plan, z, i, edit) {
     const tl = k === 1 ? timelineHTML(plan, z) : null;
     const body = fieldsHTML(plan, z, k, { edit: false, skip: k === 0 ? ZONE_HEAD_FIELDS : [], steps: tl, basisOpen: false });
     if (!body.trim()) return '';
-    return `<div class="row docSec"><h3>${title}</h3>${edit ? `<button class=link data-act="block" data-k="${k}" data-hid="${esc(z.hid)}">Изменить</button>` : ''}</div>${body}`;
+    return `<div class="row docSec"><h3>${title}</h3>${edit ? `<button class="link editChat" aria-label="Изменить" title="Изменить раздел" data-act="block" data-k="${k}" data-hid="${esc(z.hid)}">${ICON.pen}</button>` : ''}</div>${body}`;
   }).join('');
   return `${head}<h2>${esc(zoneTitle(z))}</h2>${d.skill_label ? `<p class=skill>${esc(d.skill_label)}</p>` : ''}${sections}`;
 }

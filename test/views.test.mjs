@@ -77,11 +77,12 @@ test('final-doc R15, E5: шаги по месяцам, регулярные по
 test('final-doc R12: подпись полосы нагрузки и превышение бюджета', () => {
   const plan = structuredClone(snap.ready);
   let html = V.docBody(plan);
-  assert.ok(html.includes('План: до 80 мин в неделю · бюджет 96 мин') && !html.includes('План больше бюджета'));
-  plan.workload.weekly_peak_minutes = 150;
+  const w = plan.workload;
+  assert.ok(html.includes(`План: до ${w.weekly_peak_minutes} мин в неделю · твоё время ${w.usable_budget_minutes} мин в неделю`) && !html.includes('План не помещается'));
+  plan.workload.weekly_peak_minutes = w.usable_budget_minutes + 50;
   html = V.docBody(plan);
   assert.ok(html.includes('class="loadBar over"'));
-  assert.ok(html.includes('План больше бюджета: сократи действия или выбери больше времени'));
+  assert.ok(html.includes('План не помещается в твоё время: сократи действия или выбери больше времени'));
   delete plan.workload;
   assert.ok(!V.docBody(plan).includes('loadBar'));
 });
@@ -168,4 +169,53 @@ test('«Мои данные»: обязательные поля со звёзд
   const html = V.dataHTML({ d: { role: '', tasks: [], taskDraft: '', story: '', name: '', files: [], notes: [], choice: [], own: [] }, bad: null, hint: '' });
   assert.equal((html.match(/class=req aria-hidden=true>\*/g) || []).length, 3);
   assert.doesNotMatch(html, /по желанию/);
+});
+
+const baseU = extra => ({ hint: '', d: { files: [] }, uploaded: [], ...extra });
+
+test('tester-feedback F7: оценка времени и счётчик на экране сборки', () => {
+  const html = V.buildHTML(baseU({ job: { steps: ['a', 'b'], current: 0 }, phase: 'finalize', buildStart: Date.now() - 65000 }));
+  assert.ok(html.includes('Обычно это занимает около 2 минут'));
+  assert.ok(html.includes('Прошло: 1:05'));
+  assert.ok(/id=slowBuild hidden/.test(html));
+  assert.ok(!/id=slowBuild hidden/.test(V.buildHTML(baseU({ job: {}, phase: 'finalize', buildStart: Date.now() - 6 * 60000 }))));
+  assert.equal(M.elapsedText(125000), '2:05');
+});
+
+test('tester-feedback F8: итог сборки и баннер частичной сборки', () => {
+  assert.ok(V.buildHTML(baseU({ built: { ready: 2, total: 2 } })).includes('План готов'));
+  assert.ok(V.buildHTML(baseU({ built: { ready: 1, total: 2 } })).includes('Собрано зон: 1 из 2'));
+  const none = V.buildHTML(baseU({ built: { ready: 0, total: 2 } }));
+  assert.ok(none.includes('Не получилось собрать план') && none.includes('data-act="rebuild"'));
+  const plan = structuredClone(snap.ready); plan.build_status = 'partial';
+  assert.match(V.bannersHTML(plan), /Собрано зон: \d+ из \d+/);
+  plan.selected = []; assert.equal(V.bannersHTML(plan), '');
+});
+
+test('tester-feedback F11, F13: карандаш вместо «Изменить», колонок плиток по числу зон', () => {
+  const plan = structuredClone(snap.ready);
+  const html = V.finalHTML({ plan, hint: '' });
+  assert.ok(html.includes('aria-label="Изменить"') && !/>Изменить<\/button>/.test(html));
+  assert.ok(html.includes(`--cols:${Math.min(3, M.zones(plan).length)}`));
+  plan.selected = plan.selected.slice(0, 1);
+  assert.ok(V.finalHTML({ plan, hint: '' }).includes('--cols:1'));
+});
+
+test('литература R15, R19–R22: книги с главами и кнопками, тексты без книг, документ без кнопок', () => {
+  const plan = structuredClone(snap.ready);
+  const z = M.zones(plan)[0];
+  const r = M.readingOf(z.direction);
+  const edit = V.booksHTML(z, r, true);
+  assert.ok(edit.includes('Уже читал(а)') && edit.includes('Не подходит'));
+  if (r.books.some(b => b.chapters?.length)) assert.ok(edit.includes('Полезные главы'));
+  const doc = V.booksHTML(z, r, false);
+  assert.ok(!doc.includes("data-act") && doc.includes(M.esc(r.books[0].t)));
+  assert.ok(V.booksHTML(z, { books: [], state: 'exhausted', rejected: 2 }, true).includes('Вернуть отложенные книги'));
+  assert.ok(!V.booksHTML(z, { books: [], state: 'exhausted', rejected: 2 }, false).includes('Вернуть'));
+  assert.ok(V.booksHTML(z, { books: [], state: 'exhausted', rejected: 0 }, true).includes('Дальше растёт не чтение, а опыт'));
+  assert.ok(V.booksHTML(z, { books: [], state: 'none', rejected: 0 }, false).includes('По этой теме в каталоге пока нет книг'));
+  assert.ok(V.booksHTML(z, { books: [], state: 'unpicked', rejected: 0 }, true).includes('data-act="books-pick"'));
+  assert.equal(V.booksHTML(z, { books: [], state: 'unpicked', rejected: 0 }, false), '');
+  const b = { id: 'x', t: EVIL, d: EVIL, chapters: [{ title: EVIL, why: EVIL }] };
+  assert.ok(!V.booksHTML(z, { books: [b], state: 'books', rejected: 0 }, true).includes('<img'));
 });

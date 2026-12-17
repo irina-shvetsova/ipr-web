@@ -21,13 +21,46 @@ export const METHOD = [
   'В конце месяца вспомни конкретный эпизод. Сравни свои действия и результат с тем, что происходило раньше.',
   'Вопросы помогают сверить приоритеты, поддержку и критерии результата с руководителем.',
 ];
-export const CHIPS = [
-  ['Сделать конкретнее', 'Предложить другой вариант'],
-  ['Упростить действие', 'Уложить в 15 минут'],
-  ['Без наставника', 'Предложить другой формат'],
-  ['Сделать вопрос короче', 'Спросить о прогрессе'],
-  ['Уточнить критерии успеха', 'Обсудить поддержку'],
+const CHIP_TABLE = [
+  [['title', 'shift', 'goal'], ['Сделать конкретнее', 'Предложить другой вариант']],
+  [['criteria'], ['Сделать проверяемее', 'Короче']],
+  [['selection_reason', 'basis', 'strength_basis'], ['Объяснить подробнее']],
+  [['cost_if_nothing', 'other_approach', 'first_step_trigger', 'first_month', 'comfort', 'risk', 'control', 'if_rollback'], ['Сделать конкретнее', 'Короче']],
+  [['steps'], ['Упростить действие', 'Уложить в 15 минут']],
+  [['learning_goal'], ['Сделать конкретнее', 'Как применить в работе']],
+  [['reflection'], ['Короче', 'Добавить вопрос о прогрессе']],
+  [['feedback_plan'], ['Предложить другой формат', 'Без наставника']],
+  [['review_plan'], ['Сделать конкретнее', 'Реже или чаще']],
+  [['manager_need'], ['Уточнить поддержку', 'Короче']],
 ];
+/** Кнопки быстрых правок для пункта (tester-feedback F3, E3). item: { base, text } из окна правки */
+export function chipsFor(item) {
+  const field = item?.base?.op === 'edit_step' ? 'steps' : item?.base?.field;
+  const row = CHIP_TABLE.find(([fs]) => fs.includes(field));
+  if (!row) return [];
+  return row[1].filter(c => c !== 'Без наставника' || /наставник/i.test(String(item.text || '')));
+}
+
+/** Прошедшее время сборки «M:SS» (tester-feedback F7) */
+export const elapsedText = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+export const SLOW_BUILD_MS = 5 * 60 * 1000;
+
+/** Сколько зон собрано (F8): { ready, total } */
+export function builtCount(plan) {
+  const zs = zones(plan);
+  return { ready: zs.filter(z => !z.missing && z.direction).length, total: zs.length };
+}
+
+// Литература (learning-literature-catalog R15, R19, R20)
+export const BOOKS_EXHAUSTED = 'Книги из подборки по этой теме ты уже прочитал(а) или отложил(а). Дальше растёт не чтение, а опыт: пробуй действия из блока «Практика», замечай, что получается, и обсуждай это с руководителем.';
+export const BOOKS_NONE = 'По этой теме в каталоге пока нет книг. Главное в этой зоне — практика: пробуй действия из блока «Практика» и обсуждай результат с руководителем.';
+/** Состояние блока книг зоны: books | exhausted (R19) | none (R20) | unpicked (R25) */
+export function readingOf(d) {
+  const books = (d?.books || []).slice(0, 3);
+  const state = d?.reading_status?.state || (books.length ? 'books' : 'none');
+  return { books, state, rejected: d?.reading_status?.rejected || 0 };
+}
+
 export const CHAT_EXAMPLES = [
   'Хочу развивать переговоры с заказчиками, а не управление командой.',
   'Могу заниматься только 30 минут в неделю. Сократи практику.',
@@ -48,6 +81,10 @@ export const TIME_IDS = ['1', '3', '5'];
 export const OWN = 3; // индекс варианта «Свой»
 /** У вопроса о времени варианта «Свой» нет: шлюзу нужен бюджет из списка */
 export const hasOwn = i => i !== 4;
+export const NEW_ROLE = 1; // «Подготовиться к новой роли» в первом вопросе (tester-feedback F10)
+export const ROLE_TEXT_MAX = 500;
+/** Нужно ли поле со своим текстом под выбранным вариантом */
+export const needsText = (i, c) => (c === OWN && hasOwn(i)) || (i === 0 && c === NEW_ROLE);
 export const ANSWER_KEYS = ['goal', 'priority', 'strengths', 'prev_summary', 'time'];
 
 export const ROLES = ['Руководитель группы', 'Руководитель отдела', 'Эксперт', 'Менеджер проекта'];
@@ -79,13 +116,15 @@ export function answerText(i, choice, own) {
   if (c === OWN) return String(own[i] || '').trim();
   return c >= 0 ? QUESTIONS[i][c + 2] : '';
 }
-export const answered = (i, choice, own) => choice[i] >= 0 && Boolean(answerText(i, choice, own)) && (hasOwn(i) || choice[i] !== OWN);
+export const answered = (i, choice, own) => choice[i] >= 0 && Boolean(answerText(i, choice, own)) && (hasOwn(i) || choice[i] !== OWN)
+  && !(i === 0 && choice[0] === NEW_ROLE && !String(own[0] || '').trim()); // F10, E6
 
 /** Ответы на пять вопросов в формате POST /plans (R13) */
 export function answersBody(choice, own) {
   const out = {};
   if (answered(0, choice, own)) {
-    out.goal = choice[0] === 0 ? { type: 'role' } : choice[0] === 2 ? { type: 'search' } : { type: 'own', text: answerText(0, choice, own) };
+    out.goal = choice[0] === 0 ? { type: 'role' } : choice[0] === 2 ? { type: 'search' }
+      : choice[0] === NEW_ROLE ? { type: 'new_role', text: String(own[0]).trim().slice(0, ROLE_TEXT_MAX) } : { type: 'own', text: answerText(0, choice, own) };
   }
   if (answered(1, choice, own)) out.priority = answerText(1, choice, own);
   if (answered(2, choice, own)) out.strengths = { selected: [], own: [answerText(2, choice, own)] };
@@ -107,6 +146,7 @@ export function choicesFromAnswers(answers = {}) {
   const g = answers.goal;
   if (g?.type === 'role') choice[0] = 0;
   else if (g?.type === 'search') choice[0] = 2;
+  else if (g?.type === 'new_role') { choice[0] = NEW_ROLE; own[0] = g.text || ''; }
   else if (g?.type === 'own') pick(0, g.text);
   pick(1, answers.priority);
   pick(2, answers.strengths?.own?.[0]);
@@ -172,10 +212,9 @@ export function blockItems(plan, zone, k) {
   let items = [];
   if (k === 0) {
     items = [
-      F('Зона развития', 'title', d, { big: true }),
-      { kind: 'readonly', label: 'Навык', field: 'skill_label', value: d.skill_label },
+      F('Зона развития', 'title', d, { big: true, sub: d.skill_label || null, also: ['skill_label'] }),
       F('Почему эта зона', 'selection_reason', d),
-      F('Почему эта зона', 'basis', d),
+      F('Что видно в материалах', 'basis', d),
       F('Ключевой сдвиг', 'shift', d),
       F('Результат к концу квартала', 'goal', d),
       L('Признаки, что получилось', 'criteria', d),
@@ -186,7 +225,7 @@ export function blockItems(plan, zone, k) {
   } else if (k === 1) {
     items = [
       F('Первый шаг', 'first_step_trigger', d),
-      L('Первый месяц', 'first_month', d),
+      L('Как начать: первые недели', 'first_month', d),
       ...stepGroups(d).map(g => ({ kind: 'steps', label: g.when, field: 'steps', value: g.steps })),
       F('Что будет непривычно', 'comfort', d, { group: 'Подводные камни' }),
       F('Когда захочется откатиться', 'risk', d, { group: 'Подводные камни' }),
@@ -194,10 +233,9 @@ export function blockItems(plan, zone, k) {
       F('Если откат случился', 'if_rollback', d, { group: 'Подводные камни' }),
     ];
   } else if (k === 2) {
-    const book = (d.books || [])[0];
     items = [
       F('Чему учусь', 'learning_goal', d),
-      { kind: 'book', label: 'Книга', field: 'books', value: book ? { t: book.t, d: book.d } : null, exhausted: Boolean(d.reading_status?.exhausted) },
+      { kind: 'books', label: 'Литература', field: 'books', value: readingOf(d) },
     ];
   } else if (k === 3) {
     items = [L('Вопросы для саморефлексии', 'reflection', d), F('У кого спросить обратную связь', 'feedback_plan', d), F('Когда сверяться', 'review_plan', d)];
@@ -259,7 +297,7 @@ export function blockTexts(plan, hid, k) {
     if (it.kind === 'steps') return it.value.map(s => ({ key: `step:${s.index}`, label: `${it.label}: действие`, text: s.text, op: { op: 'edit_step', hypothesis_id: hid, index: s.index } }));
     if (it.kind === 'list') return [{ key: it.field, label: it.label, text: it.value.join('\n'), op: { op: 'set_list', hypothesis_id: hid, field: it.field }, list: true }];
     if (it.kind === 'field') return [{ key: it.field, label: it.label, text: it.value, op: { op: 'edit_field', hypothesis_id: hid, field: it.field } }];
-    if (it.kind === 'book') return [{ key: 'book', label: it.label, text: it.value.t, readonly: true }];
+    if (it.kind === 'books') return [{ key: 'books', label: it.label, text: it.value.books.map(b => b.t).join('\n'), readonly: true }];
     return [];
   });
 }
@@ -277,7 +315,7 @@ export function editOp(base, text) {
 /** Сводка для «Готового ИПР» (R33) */
 export function summary(plan) {
   const a = plan?.answers || {};
-  const goal = a.goal?.type === 'role' ? QUESTIONS[0][2] : a.goal?.type === 'search' ? QUESTIONS[0][4] : a.goal?.type === 'compare' ? 'Выбрать из вариантов роста' : a.goal?.text || '';
+  const goal = a.goal?.type === 'role' ? QUESTIONS[0][2] : a.goal?.type === 'search' ? QUESTIONS[0][4] : a.goal?.type === 'compare' ? 'Выбрать из вариантов роста' : a.goal?.type === 'new_role' ? `${QUESTIONS[0][3]}: ${a.goal.text || ''}` : a.goal?.text || '';
   const time = TIME_IDS.includes(a.time) ? QUESTIONS[4][2 + TIME_IDS.indexOf(a.time)] : '';
   return [
     ['Задачи квартала', (plan?.tasks || []).map(t => t.title).join(', ')],
@@ -289,10 +327,30 @@ export function summary(plan) {
 }
 
 /** Текст отказа проверки правки: общая фраза, затем причина и совет модели по каждой непрошедшей правке */
+/** Текст отказа проверки связи действия с зоной (tester-feedback F2, E2): без служебных статусов */
 export function reviewText(review) {
   if (!review) return '';
-  const notes = (review.assessments || []).filter(a => a.status !== 'aligned').map(a => [a.reason, a.suggestion].filter(Boolean).join(' '));
-  return [review.message, ...notes].filter(Boolean).join(' ');
+  const as = (review.assessments || []).filter(a => a.status !== 'aligned');
+  const strip = t => String(t || '').trim().replace(/[.\s]+$/, '');
+  const notes = as.map(a => {
+    if (a.status === 'different_zone') return `Это действие развивает другой навык: ${strip(a.reason)}. Если хочешь развивать его, смени зону.`;
+    if (a.status === 'unclear') return [`Не понятно, какой навык тренирует это действие: ${strip(a.reason)}.`, a.suggestion ? `Совет: ${a.suggestion}` : ''].filter(Boolean).join(' ');
+    return 'Не удалось проверить связь действия с зоной. Правка не внесена, попробуй ещё раз.';
+  });
+  return [...new Set(notes)].join(' ') || review.message || '';
+}
+
+/** Зона, которую стоит сменить: первая оценка different_zone (F2) */
+export function reviewZone(review) {
+  const a = (review?.assessments || []).find(x => x.status === 'different_zone');
+  return a ? (a.hypothesis_id || null) : undefined;
+}
+
+/** Отказ проверки как HTML: текст и кнопка «Сменить зону» для different_zone (F2) */
+export function reviewHTML(review, fallbackHid = null) {
+  const z = reviewZone(review);
+  const hid = z === undefined ? null : (z || fallbackHid);
+  return `${esc(reviewText(review))}${hid ? ` <button type=button class=plus data-act="zone-replace" data-hid="${esc(hid)}">Сменить зону</button>` : ''}`;
 }
 
 // ---------------------------------------------------------------- готовый ИПР как документ (final-doc-360-style)

@@ -74,9 +74,11 @@ export class HttpApi {
   retryDirections(planId) { return this.req('POST', `/plans/${planId}/retry-directions`); }
   getPlan(planId, view) { return this.req('GET', `/plans/${planId}${view ? `?view=${view}` : ''}`); }
   ops(planId, ops, label) { return this.req('POST', `/plans/${planId}/ops`, { ops, label }); }
-  /** target нужен только демо: шлюз получает контекст в тексте сообщения */
-  tutor(planId, message) { return this.req('POST', `/plans/${planId}/tutor`, { message }); }
+  /** target: { hid, base } — зона и пункт, из которых открыт чат; правка без явной зоны уходит в неё */
+  tutor(planId, message, target = null) { return this.req('POST', `/plans/${planId}/tutor`, target ? { message, target } : { message }); }
   versions(planId) { return this.req('GET', `/plans/${planId}/versions`); }
+  /** R25: подобрать литературу для старой зоны */
+  pickLiterature(planId, hid) { return this.req('POST', `/plans/${planId}/directions/${encodeURIComponent(hid)}/literature`); }
   restore(planId, v) { return this.req('POST', `/plans/${planId}/versions/${v}/restore`); }
   send(planId, email) { return this.req('POST', `/plans/${planId}/send`, { manager_email: email }); }
   /** Отметка активности для аналитики HR (hr-dashboard R5, R7): не ждёт ответа и не бросает ошибку */
@@ -164,8 +166,7 @@ export class DemoApi {
       else if (op.op === 'estimate_step' && d?.steps[op.index]) { d.steps[op.index].estimated_minutes = op.minutes; applied++; }
       else if (op.op === 'add_step' && d) { d.steps.push({ when: op.when || 'Срок обсудить', text: op.text, estimated_minutes: 15 }); applied++; }
       else if (op.op === 'remove_step' && d?.steps[op.index]) { d.steps[op.index].removed = true; applied++; }
-      else if (op.op === 'next_book' && this.snap.variants[`next_book:${op.hypothesis_id}`]) { return this.commit(clone(this.snap.variants[`next_book:${op.hypothesis_id}`]), label || 'другая книга'); }
-      else if (op.op === 'remove_book' && d) { d.books = []; applied++; }
+      else if (['read_book', 'reject_book', 'restore_books'].includes(op.op) && this.bookOp(s, op)) applied++;
     }
     if (!applied) { const e = new Error('В демо зоны и состав плана не меняются. На рабочем сервисе эта правка пересоберёт план.'); e.status = 400; throw e; }
     return this.commit(s, label || 'правка');
@@ -175,13 +176,17 @@ export class DemoApi {
     const m = String(message).toLowerCase();
     if (/меньше времени|30 минут|сократи практик|уложить в 15/.test(m)) {
       const v = clone(this.snap.variants['time:1']);
-      for (const d of v.directions) { const cur = this.state.directions.find(x => x.hypothesis_id === d.hypothesis_id); if (cur) { d.books = cur.books; d.reading_status = cur.reading_status; } } // книга не зависит от времени
-      return { ...this.commit(v, 'правка через тьютора'), reply: 'Сократил практику под бюджет «до 1 часа в неделю»: действия стали короче, лишнее убрано.' };
+      for (const d of v.directions) { const cur = this.state.directions.find(x => x.hypothesis_id === d.hypothesis_id); if (cur) { d.books = cur.books; d.reading_status = cur.reading_status; } } v.reading = clone(this.state.reading || null) || undefined; // книги не зависят от времени
+      return { ...this.commit(v, 'правка через тьютора'), reply: 'Сократил практику под твоё время «до 1 часа в неделю»: действия стали короче, лишнее убрано.' };
     }
-    if (/другая книга|друг.* книг|замени.* книг/.test(m)) {
+    if (/книг|литератур|почитать/.test(m)) { // R27: список книг открытой зоны, план не меняется
       const hid = target?.hid || this.state.selected[0];
-      const v = this.snap.variants[`next_book:${hid}`];
-      if (v) return { ...this.commit(clone(v), 'правка через тьютора'), reply: 'Подобрал другую книгу из каталога для этой зоны.' };
+      const d = this.state.directions.find(x => x.hypothesis_id === hid);
+      const books = d?.books || [];
+      const reply = books.length
+        ? `Книги для зоны «${d.title}» (добавить можно только книги из подборки):\n${books.map(b => `• ${b.t}${b.chapters?.[0] ? ` — начни с главы «${b.chapters[0].title}»` : ''}`).join('\n')}\n\nЕсли книга уже прочитана или не подходит, отметь это кнопкой под ней в блоке «Обучение» — я подставлю следующую.`
+        : 'Книги из подборки по этой теме ты уже прочитал(а) или отложил(а). Дальше растёт не чтение, а опыт: пробуй действия из блока «Практика» и обсуждай это с руководителем.';
+      return { plan: this.state, changes: [], reply };
     }
     if (/короч|сократ|упрост/.test(m)) {
       const s = clone(this.state);
@@ -195,8 +200,28 @@ export class DemoApi {
     }
     return { plan: this.state, changes: [], reply: 'В демо доступны примеры ниже.', demo_examples: true };
   }
+  /** R29: книги демо по подборке зоны из снимка (порядок R13, до трёх, без повторов между зонами) */
+  bookOp(s, op) {
+    const r = s.reading ||= { read: [], rejected: {} };
+    r.read ||= []; r.rejected ||= {};
+    if (op.op === 'read_book') { if (r.read.includes(op.book_id)) return false; r.read.push(op.book_id); }
+    else if (op.op === 'reject_book') { const l = r.rejected[op.hypothesis_id] ||= []; if (l.includes(op.book_id)) return false; l.push(op.book_id); }
+    else { if (!r.rejected[op.hypothesis_id]?.length) return false; delete r.rejected[op.hypothesis_id]; }
+    const taken = new Set();
+    for (const hid of s.selected || []) {
+      const d = s.directions.find(x => x.hypothesis_id === hid);
+      const pool = this.snap.books?.[hid] || [];
+      if (!d || !pool.length) continue;
+      const rej = r.rejected[hid] || [];
+      d.books = pool.filter(b => !r.read.includes(b.id) && !rej.includes(b.id) && !taken.has(b.id)).slice(0, 3);
+      d.books.forEach(b => taken.add(b.id));
+      d.reading_status = { state: d.books.length ? 'books' : 'exhausted', rejected: rej.length };
+    }
+    return true;
+  }
+  async pickLiterature() { const e = new Error('В демо литература уже подобрана.'); e.status = 400; throw e; }
   async versions() { return { versions: this.list.map(({ state, ...v }) => v) }; }
   async restore(planId, v) { const ver = this.list.find(x => x.version === Number(v)); return this.commit(clone(ver.state), `возврат к версии ${v}`); }
   async send() { return { ok: true, demo: true }; }
 }
-export const DEMO_CHAT = ['Сделай короче', 'Меньше времени на практику', 'Другая книга'];
+export const DEMO_CHAT = ['Сделай короче', 'Меньше времени на практику', 'Какие книги почитать?'];

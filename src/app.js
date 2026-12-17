@@ -1,7 +1,7 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v11.9';
-import * as M from './model.js?v=v11.9';
-import * as V from './views.js?v=v11.9';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.0';
+import * as M from './model.js?v=v12.0';
+import * as V from './views.js?v=v12.0';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -285,7 +285,7 @@ function addTask() { const t = U.d.taskDraft.trim(); if (t && !U.d.tasks.include
 
 function nextQuestion() {
   const i = U.qi;
-  if (!M.answered(i, U.d.choice, U.d.own)) { $('.err').textContent = 'Выбери ответ или добавь свой вариант.'; return; }
+  if (!M.answered(i, U.d.choice, U.d.own)) { $('.err').textContent = i === 0 && U.d.choice[0] === M.NEW_ROLE ? 'Опиши роль хотя бы одной фразой.' : 'Выбери ответ или добавь свой вариант.'; return; }
   saveDraft();
   if (i < 4) { U.qi++; render(); return; }
   if (api.demo && U.planId) { U.step = 'work'; U.k = 0; render(); return; } // R37: в демо план всегда из снимка, повторной сборки нет
@@ -334,6 +334,7 @@ async function resumeJob(e) {
 
 async function poll(jobId) {
   const token = ++pollToken;
+  U.built = null;
   Object.assign(U, { jobId, pollError: null, step: 'build', mode: 'flow' });
   let fails = 0, n = 0;
   render();
@@ -348,10 +349,14 @@ async function poll(jobId) {
     if (token !== pollToken) return;
     U.job = job;
     if (job.phase) U.phase = job.phase;
+    const started = Date.parse(job.created_at); // F7, E5: от старта задачи, иначе от открытия страницы
+    if (Number.isFinite(started)) U.buildStart = started; else if (!U.buildStart) U.buildStart = Date.now();
     if (job.status === 'failed') { await reloadPlan().catch(() => {}); render(); return; }
     if (['done', 'ready', 'partial', 'needs_clarification', 'needs_more_evidence'].includes(job.status)) {
       await reloadPlan();
       draftFromPlan(U.plan);
+      U.buildStart = null;
+      if (U.phase === 'finalize' && M.stepFor(U.plan) === 'work') { U.built = M.builtCount(U.plan); U.step = 'build'; render(); return; } // F8
       goForPlan(); return;
     }
     render();
@@ -408,7 +413,7 @@ async function submitClar() {
 async function applyOps(ops, label) {
   try {
     const r = await api.ops(U.planId, ops, label);
-    if (r.action_review) return { review: M.reviewText(r.action_review) };
+    if (r.action_review) return { review: M.reviewHTML(r.action_review, ops.find(o => o.hypothesis_id)?.hypothesis_id) };
     setPlan(r.plan); render();
     if (r.rejected?.length) toast(`Не применено: ${r.rejected[0].why}`);
     return r;
@@ -438,6 +443,7 @@ const textOf = (plan, base) => {
 function editDialog(hid, field, stepIndex) {
   const item = itemOf(hid, field, stepIndex);
   const z = M.zones(U.plan)[item.zi];
+  const chips = M.chipsFor(item);
   let manual = false, edited = item.text, minutes = item.minutes, request = '', result = '', tutorText = '', turns = [], v0 = null, busy = false;
   const restore = async () => { if (v0 == null) return; const v = v0; v0 = null; try { const r = await api.restore(U.planId, v); setPlan(r.plan); render(); } catch (e) { fail(e); } };
   const draw = () => {
@@ -446,17 +452,17 @@ function editDialog(hid, field, stepIndex) {
 <div class=modes><button id=askMode aria-pressed="${!manual}">${V.ICON.edit}Чат с ИИ</button><button id=handMode aria-pressed="${manual}">Изменить вручную</button></div>
 <div class=original><small>Сейчас в плане</small><p>${esc(item.text)}</p></div>
 ${manual ? `<form id=handForm><label for=hand>Твоя формулировка${item.base.op === 'set_list' ? ' · по одной на строку' : ''}</label><textarea id=hand rows=6 required>${esc(edited)}</textarea>${stepIndex != null ? `<label for=mins>Время, минут</label><input id=mins type=number min=1 max=240 value="${esc(minutes)}">` : ''}<div class=row><button type=button data-close>Отмена</button><button class=btn>Сохранить</button></div></form>`
-    : `<div aria-live=polite>${turns.map(([q, a], j) => `<div class=talk><small>Ты</small><p>${esc(q)}</p>${a ? `<small>ИИ</small><p>${esc(a)}</p>` : ''}</div>`).join('')}</div>
+    : `<div aria-live=polite>${turns.map(([q, a, html], j) => `<div class=talk><small>Ты</small><p>${esc(q)}</p>${a ? `<small>ИИ</small><p>${html || esc(a)}</p>` : ''}</div>`).join('')}</div>
 ${turns.length ? `<div class=result><label for=suggestion>Предложение ИИ</label><textarea id=suggestion rows=5>${esc(result)}</textarea><div class=row><button id=change>Доработать</button><button class=btn id=applyField>Применить</button></div></div>` : ''}
 <form id=fieldForm><label for=prompt>${turns.length ? 'Что ещё изменить?' : 'Что хочешь изменить?'}</label>
 <textarea id=prompt rows=3 placeholder="Опиши, что тебе не подходит или что важно учесть" required>${esc(request)}</textarea>
-<div class=chips>${M.CHIPS[item.k].map((p, j) => `<button type=button data-prompt="${j}">${esc(p)}</button>`).join('')}</div>
+${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button data-prompt="${j}">${esc(p)}</button>`).join('')}</div>` : ''}
 <div class=row><button type=button data-close>Отмена</button><button class=btn${busy ? ' disabled' : ''}>${busy ? 'ИИ думает…' : 'Отправить →'}</button></div></form>`}
 <div class=err role=alert></div>${stepIndex != null && M.liveSteps(item.d) > 1 ? '<button class=danger id=erase>Удалить запись</button>' : ''}</div>`, restore);
     $('#askMode').onclick = () => { manual = false; draw(); };
     $('#handMode').onclick = () => { manual = true; draw(); };
     $$('#body [data-close]').forEach(b => { b.onclick = () => dlg.close(); });
-    if ($('#erase')) $('#erase').onclick = async () => { const r = await applyOps([{ op: 'remove_step', hypothesis_id: hid, index: stepIndex }], 'удалено действие'); if (r && !r.review) closeModal(); else if (r?.review) $('.fieldChat .err').textContent = r.review; };
+    if ($('#erase')) $('#erase').onclick = async () => { const r = await applyOps([{ op: 'remove_step', hypothesis_id: hid, index: stepIndex }], 'удалено действие'); if (r && !r.review) closeModal(); else if (r?.review) $('.fieldChat .err').innerHTML = r.review; };
     if (manual) {
       $('#hand').oninput = e => { edited = e.target.value; };
       if ($('#mins')) $('#mins').oninput = e => { minutes = e.target.value; };
@@ -473,7 +479,7 @@ ${turns.length ? `<div class=result><label for=suggestion>Предложение
         if (!ops.length) return closeModal();
         await restore();
         const r = await applyOps(ops, 'правка вручную');
-        if (r?.review) { $('.fieldChat .err').textContent = r.review; return; }
+        if (r?.review) { $('.fieldChat .err').innerHTML = r.review; return; }
         if (r) closeModal();
       };
       return;
@@ -482,7 +488,7 @@ ${turns.length ? `<div class=result><label for=suggestion>Предложение
       $('#suggestion').oninput = e => { result = e.target.value; };
       $('#applyField').onclick = async () => {
         if (!result.trim()) { $('.fieldChat .err').textContent = 'Введи текст для сохранения.'; return; }
-        if (result.trim() !== tutorText.trim()) { const r = await applyOps([M.editOp(item.base, result)], 'правка через тьютора'); if (!r || r.review) { if (r?.review) $('.fieldChat .err').textContent = r.review; return; } }
+        if (result.trim() !== tutorText.trim()) { const r = await applyOps([M.editOp(item.base, result)], 'правка через тьютора'); if (!r || r.review) { if (r?.review) $('.fieldChat .err').innerHTML = r.review; return; } }
         v0 = null; closeModal();
       };
       $('#change').onclick = () => $('#prompt').focus();
@@ -495,7 +501,7 @@ ${turns.length ? `<div class=result><label for=suggestion>Предложение
       try {
         const msg = `Зона «${M.zoneTitle(z)}», блок «${M.BLOCKS[item.k]}», пункт «${item.label}»: ${q.trim()}`;
         const r = await api.tutor(U.planId, msg, { hid, base: item.base });
-        if (r.action_review) { turns.push([q.trim(), M.reviewText(r.action_review)]); }
+        if (r.action_review) { turns.push([q.trim(), M.reviewText(r.action_review), M.reviewHTML(r.action_review, hid)]); }
         else {
           if (r.plan && r.plan.version !== before) { if (v0 == null) v0 = before; setPlan(r.plan); render(); }
           tutorText = textOf(U.plan, item.base);
@@ -508,7 +514,7 @@ ${turns.length ? `<div class=result><label for=suggestion>Предложение
       $('#suggestion')?.scrollIntoView({ block: 'nearest' });
     };
     $('#fieldForm').onsubmit = e => { e.preventDefault(); send(request); };
-    $$('[data-prompt]').forEach(b => { b.onclick = () => send(M.CHIPS[item.k][+b.dataset.prompt]); });
+    $$('[data-prompt]').forEach(b => { b.onclick = () => send(chips[+b.dataset.prompt]); });
   };
   draw();
 }
@@ -524,7 +530,7 @@ function addStepDialog(hid) {
     if (text.length < 5) { $('#stepForm .err').textContent = 'Опиши действие подробнее.'; return; }
     if (!Number.isInteger(m) || m < 1 || m > 240) { $('#stepForm .err').textContent = 'Время: от 1 до 240 минут.'; return; }
     const r = await applyOps([{ op: 'add_step', hypothesis_id: hid, text, when: $('#stepWhen').value }, { op: 'estimate_step', hypothesis_id: hid, index: d.steps.length, minutes: m }], 'добавлено действие');
-    if (r?.review) { $('#stepForm .err').textContent = r.review; return; }
+    if (r?.review) { $('#stepForm .err').innerHTML = r.review; return; }
     if (r) closeModal();
   };
 }
@@ -573,8 +579,8 @@ function chatDialog() {
   const hasPlan = Boolean(U.planId && U.plan?.build_status && ['ready', 'partial', 'materials_changed'].includes(U.plan.build_status));
   let pending = null, busy = false, draft = '', demoChips = false;
   const restore = async () => { if (!pending?.v0) return; const v = pending.v0; pending = null; try { const r = await api.restore(U.planId, v); setPlan(r.plan); render(); } catch (e) { fail(e); } };
-  const history = () => { const h = $('#history'); if (!h) return; h.innerHTML = U.msgs.map(([mine, v]) => `<p class="${mine ? 'mine' : ''}">${esc(v)}</p>`).join(''); h.scrollTop = 1e6; };
-  const say = (mine, v) => { U.msgs.push([mine, v]); history(); };
+  const history = () => { const h = $('#history'); if (!h) return; h.innerHTML = U.msgs.map(([mine, v, html]) => `<p class="${mine ? 'mine' : ''}">${html || esc(v)}</p>`).join(''); h.scrollTop = 1e6; };
+  const say = (mine, v, html = null) => { U.msgs.push([mine, v, html]); history(); };
   const examples = k >= 0 ? M.CHAT_EXAMPLES[k] : 'теперь я веду два проекта и хочу научиться согласовывать сроки.';
   modal('Чат с ИИ', `<p>${k >= 0 ? `Блок «${M.BLOCKS[k]}». Опиши, что не подходит, или вставь обратную связь. Ты сможешь проверить правку перед сохранением.` : 'Сюда можно вставить заметки со встречи, отзыв коллеги или рассказать о новых задачах и ограничениях. Уточнения можно сохранить в «Мои данные».'}</p>
 <div id=history aria-live=polite></div><button class=link id=explain>Как заполнить этот раздел?</button>
@@ -631,7 +637,7 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
       }
       if (x !== 'plan') {
         const c = changed[+x];
-        if (!c.readonly && t !== String(c.text).trim()) { const r = await applyOps([M.editOp(c.op, t)], 'правка через тьютора'); if (!r || r.review) { if (r?.review) $('#apply .err').textContent = r.review; return; } }
+        if (!c.readonly && t !== String(c.text).trim()) { const r = await applyOps([M.editOp(c.op, t)], 'правка через тьютора'); if (!r || r.review) { if (r?.review) $('#apply .err').innerHTML = r.review; return; } }
       }
       const where = x === 'plan' ? 'в плане' : `в блоке «${M.BLOCKS[pending.k]}»`;
       pending = null; say(false, `Правка сохранена ${where}.`); proposal();
@@ -652,7 +658,7 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
     try {
       const msg = z ? `Зона «${M.zoneTitle(z)}», блок «${M.BLOCKS[k]}»: ${v}` : v;
       const r = await api.tutor(U.planId, msg, z ? { hid: z.hid } : null);
-      if (r.action_review) { say(false, M.reviewText(r.action_review)); }
+      if (r.action_review) { say(false, M.reviewText(r.action_review), M.reviewHTML(r.action_review, z?.hid)); }
       else if (!r.plan || r.plan.version === v0) { // ИИ ничего не изменил (E11)
         say(false, r.reply || 'План не изменился.');
         if (r.demo_examples) showDemoChips();
@@ -933,7 +939,7 @@ const ACT = {
   'task-open': () => openTask(),
   'task-close': () => closeTask(),
   begin: () => begin(),
-  choose: b => { const i = +b.dataset.i, j = +b.dataset.j; U.d.choice[i] = j; saveDraft(); render(); if (j === M.OWN) $('#own')?.focus(); },
+  choose: b => { const i = +b.dataset.i, j = +b.dataset.j; U.d.choice[i] = j; saveDraft(); render(); if (M.needsText(i, j)) $('#own')?.focus(); },
   next: () => nextQuestion(),
   back: () => {
     if (U.step === 'q') { if (U.qi > 0) U.qi--; else U.step = 'data'; return render(); }
@@ -942,6 +948,7 @@ const ACT = {
   },
   'chain-retry': () => runChain(),
   'poll-again': () => poll(U.jobId),
+  'open-plan': () => { U.built = null; goForPlan(); },
   'check-answers': () => { if (U.plan?.clarifications?.questions?.length) { U.step = 'clarify'; clarDraft(); U.ci = 0; render(); } else dataDialog(); },
   rebuild: () => rebuild(),
   'clar-back': () => { if (U.ci > 0) { U.ci--; render(); } },
@@ -955,8 +962,20 @@ const ACT = {
   'next-block': () => { if (U.k < 4) U.k++; else U.step = 'final'; render(); },
   edit: b => editDialog(b.dataset.hid, b.dataset.field, b.dataset.step != null ? +b.dataset.step : null),
   'step-add': b => addStepDialog(b.dataset.hid),
-  'book-next': b => applyOps([{ op: 'next_book', hypothesis_id: b.dataset.hid }], 'другая книга'),
-  'book-remove': b => applyOps([{ op: 'remove_book', hypothesis_id: b.dataset.hid, index: 0 }], 'книга убрана'),
+  // Литература: кнопка блокируется до ответа, второй клик не шлёт операцию (E7)
+  'book-read': b => { b.disabled = true; return applyOps([{ op: 'read_book', book_id: b.dataset.book }], 'книга прочитана'); },
+  'book-reject': b => { b.disabled = true; return applyOps([{ op: 'reject_book', hypothesis_id: b.dataset.hid, book_id: b.dataset.book }], 'книга не подходит'); },
+  'books-restore': b => { b.disabled = true; return applyOps([{ op: 'restore_books', hypothesis_id: b.dataset.hid }], 'вернул отложенные книги'); },
+  'books-pick': async b => { // R25, R26, E8
+    const err = b.parentElement.querySelector('.err');
+    b.disabled = true; b.textContent = 'Подбираю…'; if (err) err.textContent = '';
+    try { const r = await api.pickLiterature(U.planId, b.dataset.hid); setPlan(r.plan); render(); }
+    catch (e) {
+      if (e.status === 401) return toLogin();
+      b.disabled = false; b.textContent = 'Подобрать литературу';
+      if (err) err.textContent = e.status === 409 ? 'Подожди, пока план соберётся.' : 'Не получилось подобрать литературу. Попробуй ещё раз.';
+    }
+  },
   'zone-add': () => zoneDialog(null),
   'zone-replace': b => zoneDialog(b.dataset.hid),
   'zone-remove': b => removeZoneDialog(b.dataset.hid),
@@ -999,3 +1018,13 @@ document.addEventListener('focusin', e => { if (!e.target.closest?.('.roleInput'
 document.addEventListener('pointerdown', e => { if (!e.target.closest?.('.roleInput')) showRoles(false); });
 
 boot();
+
+// Счётчик времени сборки (tester-feedback F7): обновляем только текст, без перерисовки экрана
+setInterval(() => {
+  const el = document.getElementById('elapsed');
+  if (!el || !U.buildStart) return;
+  const ms = Date.now() - U.buildStart;
+  el.textContent = `Прошло: ${M.elapsedText(ms)}`;
+  const slow = document.getElementById('slowBuild');
+  if (slow) slow.hidden = ms <= M.SLOW_BUILD_MS;
+}, 1000);
