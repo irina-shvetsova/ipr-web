@@ -1,7 +1,9 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.1';
-import * as M from './model.js?v=v12.1';
-import * as V from './views.js?v=v12.1';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.2';
+import * as M from './model.js?v=v12.2';
+import * as V from './views.js?v=v12.2';
+import * as F from './files.js?v=v12.2';
+import { loadLib } from './libs.js?v=v12.2';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -21,7 +23,7 @@ let api = null;
 const U = {
   mode: 'boot', step: 'data', k: 0, qi: 0, ci: 0, d: emptyDraft(), plan: null, planId: null, uploaded: [], job: null, jobId: null,
   phase: 'clarify', clar: {}, clarSaved: '', zoneBusy: new Set(), msgs: [], plans: [], auth: null, loginSent: null,
-  hintsOff: false, hintsSeen: {}, hintsText: {}, err: '', tooBig: [], reached: 0, bad: null, chain: null, chainError: null, pollError: null, mvPlan: null, hint: '',
+  hintsOff: false, hintsSeen: {}, hintsText: {}, err: '', refused: [], reading: false, reached: 0, bad: null, chain: null, chainError: null, pollError: null, mvPlan: null, hint: '',
 };
 let pollToken = 0, lastKey = '';
 
@@ -29,8 +31,6 @@ let pollToken = 0, lastKey = '';
 
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 4200); }
-/** E6: файл больше 10 МБ — подпись у файла в списке материалов «Мои данные» */
-function tooBig(name) { if (!U.tooBig.includes(name)) U.tooBig.push(name); toast(`${name}: файл больше 10 МБ`); }
 function toLogin() { U.mode = 'login'; U.loginSent = null; dlg.open && dlg.close(); render(); }
 /** Ошибка действия: 401 — вход (E2), 409 при правке — план изменился в другой вкладке (E12) */
 async function fail(e, { editing = false } = {}) {
@@ -45,8 +45,14 @@ async function fail(e, { editing = false } = {}) {
 }
 const saveDraft = () => { if (!U.planId && !api?.demo) store.set('ipr_draft', { ...U.d, files: U.d.files.map(f => ({ name: f.name, kind: f.kind })) }); };
 const loadDraft = () => { const d = store.get('ipr_draft'); return d ? { ...emptyDraft(), ...d, files: (d.files || []).map(f => ({ ...f, lost: true })) } : null; };
-const b64text = t => { const bytes = new TextEncoder().encode(t); let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s); };
-const readB64 = file => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
+/** materials-upload E5: неотправленные файлы и уточнения цепочки переживают перезагрузку (по plan_id) */
+const pendKey = id => `ipr_pending_${id}`;
+function savePending(c) {
+  if (!c?.planId || api?.demo) return;
+  const snap = F.pendingSnapshot(c.items);
+  localSet(pendKey(c.planId), snap.length ? JSON.stringify(snap) : null);
+}
+const loadPending = id => { try { return F.pendingRestore(JSON.parse(localGet(pendKey(id)) || 'null')); } catch { return []; } };
 
 function setPlan(plan, uploaded) {
   U.plan = plan; U.planId = plan.plan_id;
@@ -150,15 +156,32 @@ function closeTask() {
   $('#taskDraft').value = ''; c.hidden = true; refreshSetup();
 }
 
-async function addFiles(list, target = U.d.files) {
-  for (const file of Array.from(list || [])) {
-    const b64 = await readB64(file).catch(() => null);
+/** Чтения файлов, которые ещё идут: отправка их дожидается (E1) */
+const reading = new Set();
+const waitReading = async () => { while (reading.size) await Promise.all([...reading]); };
+/**
+ * R1, R9, E2, E6: текст извлекается сразу при выборе. Пока читается — пометка «читаю…»; отказ — строка с причиной в refused.
+ * chain: элементы цепочки; прочитанный файл с именем потерянного элемента занимает его место.
+ */
+function addFiles(list, target = U.d.files, refused = U.refused, redraw = () => { saveDraft(); render(); }, chain = null) {
+  const jobs = Array.from(list || []).map(file => {
+    const item = { name: file.name, kind: M.guessKind(file.name), reading: true };
     const i = target.findIndex(x => x.name === file.name);
-    const item = { name: file.name, kind: M.guessKind(file.name), b64 };
     if (i >= 0) target[i] = item; else target.push(item);
-  }
-  saveDraft();
-  if (target === U.d.files) render();
+    const ri = refused.findIndex(x => x.name === file.name);
+    if (ri >= 0) refused.splice(ri, 1);
+    return F.readFile(file, loadLib).then(r => {
+      const k = target.indexOf(item);
+      if (!r.ok) { if (k >= 0) target.splice(k, 1); refused.push({ name: file.name, reason: r.reason }); return; }
+      Object.assign(item, { reading: false, text: r.text, truncated: r.truncated, pages: r.pages });
+      if (chain && F.refill(chain, item)) { if (k >= 0) target.splice(k, 1); savePending(U.chain); }
+    });
+  });
+  const all = Promise.all(jobs);
+  reading.add(all);
+  all.finally(() => { reading.delete(all); redraw(); });
+  redraw();
+  return all;
 }
 
 // ---------------------------------------------------------------- модальные окна
@@ -213,8 +236,8 @@ async function startDemo() {
     const snap = await api.load();
     U.hintsText = await (await fetch('demo/hints.json')).json().catch(() => ({}));
     const c = snap.context;
-    U.d = { ...emptyDraft(), name: c.name, role: c.role, tasks: [...c.tasks], story: c.story, choice: [...c.choice], own: [...c.own], files: c.files.map(name => ({ name, kind: M.guessKind(name), b64: '' })) };
-    Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, chain: null, msgs: [], hintsOff: false, hintsSeen: {}, tooBig: [], reached: 0 });
+    U.d = { ...emptyDraft(), name: c.name, role: c.role, tasks: [...c.tasks], story: c.story, choice: [...c.choice], own: [...c.own], files: c.files.map(name => F.demoFile(name, M.guessKind(name))) };
+    Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, chain: null, msgs: [], hintsOff: false, hintsSeen: {}, refused: [], reached: 0 });
   } catch (e) { U.bootError = `Демо не загрузилось: ${e.message}`; U.mode = 'login'; }
   render();
 }
@@ -229,7 +252,7 @@ async function openPlan(id, { quiet = false } = {}) {
     if (!quiet) toast(e.message);
     return false;
   }
-  Object.assign(U, { mode: 'flow', msgs: [], chain: null, chainError: null, pollError: null, job: null, zoneBusy: new Set(), tooBig: [], reached: 0 });
+  Object.assign(U, { mode: 'flow', msgs: [], chain: null, chainError: null, pollError: null, job: null, zoneBusy: new Set(), refused: [], reached: 0 });
   setPlan(r.plan, r.uploaded_materials);
   draftFromPlan(r.plan);
   if (r.plan.active_job) {
@@ -254,8 +277,9 @@ function goForPlan() {
   const p = U.plan;
   U.job = null;
   if (!p.build_status) { // план создан, сборка не запускалась: продолжаем цепочку (R14)
-    U.chain = { planId: p.plan_id, done: Infinity, built: false };
-    U.step = 'build'; U.chainError = 'Сборка ещё не запускалась.'; render(); return;
+    U.chain = { planId: p.plan_id, items: loadPending(p.plan_id), built: false };
+    const lost = F.blocker(U.chain.items);
+    U.step = 'build'; U.chainError = lost ? F.sendError(lost, 'добавь файл заново') : 'Сборка ещё не запускалась.'; render(); return;
   }
   U.step = M.stepFor(p);
   if (U.step === 'clarify') { clarDraft(); const qs = p.clarifications?.questions || []; U.ci = Math.max(0, qs.findIndex(q => !U.clar[q.id]?.trim())); if (U.ci < 0) U.ci = 0; }
@@ -290,26 +314,34 @@ function nextQuestion() {
   saveDraft();
   if (i < 4) { U.qi++; render(); return; }
   if (api.demo && U.planId) { U.step = 'work'; U.k = 0; render(); return; } // R37: в демо план всегда из снимка, повторной сборки нет
-  if (!U.chain) U.chain = { planId: null, done: 0, built: false };
+  if (!U.chain) U.chain = { planId: null, items: null, built: false };
   runChain();
 }
 
-/** R14: создать план → загрузить файлы и сведения → запустить сборку. Повтор продолжает с упавшего шага */
+/** R14: создать план → загрузить файлы и сведения → запустить сборку. Повтор продолжает с упавшего шага.
+ *  materials-upload R16–R21: у каждого файла и уточнения своё состояние; сборка не идёт, пока что-то не отправлено */
 async function runChain() {
   const c = U.chain;
-  U.chainError = null; U.step = 'chain'; U.phase = 'clarify'; U.job = null; render();
+  U.chainError = null; U.step = 'chain'; U.phase = 'clarify'; U.job = null;
+  if (reading.size) { U.reading = true; render(); await waitReading(); U.reading = false; } // E1
+  render();
   try {
-    if (!c.planId) { const r = await api.createPlan(M.createBody(U.d)); c.planId = r.plan.plan_id; linkJourney(c.planId); setPlan(r.plan); }
-    const single = U.d.files.length === 1;
-    const items = [
-      ...U.d.files.filter(f => !f.lost).map(f => ({ name: f.name, b64: f.b64 || '', type: single ? f.kind : undefined })),
-      ...U.d.notes.map((t, i) => ({ name: `Уточнение ${i + 1}.txt`, b64: b64text(t), type: 'other' })),
-    ];
-    for (; c.done < items.length; c.done++) {
-      const it = items[c.done];
-      try { await api.upload(c.planId, it.name, it.b64, it.type); }
-      catch (e) { if (e.status === 413) { tooBig(it.name); continue; } throw e; }
+    if (!c.planId) {
+      c.items = F.chainItems(U.d); // R20: экран ошибки показывает список и подсказку и до создания плана
+      const lost = F.blocker(c.items);
+      if (lost) throw new Error(F.sendError(lost, 'добавь файл заново'));
+      const r = await api.createPlan(M.createBody(U.d)); c.planId = r.plan.plan_id; linkJourney(c.planId); setPlan(r.plan);
     }
+    if (!c.items) c.items = [];
+    savePending(c);
+    for (const it of c.items) {
+      if (it.state !== 'wait') continue;
+      try { await api.upload(c.planId, it.name, it.text, it.type); }
+      catch (e) { if (e.status === 401) throw e; throw new Error(F.sendError(it, e.message)); } // E4, E7: элемент остаётся ждущим
+      it.state = 'sent'; savePending(c);
+    }
+    const lost = F.blocker(c.items);
+    if (lost) throw new Error(F.sendError(lost, 'добавь файл заново')); // R20, E5
     if (!c.built) {
       let b;
       try { b = await api.build(c.planId); }
@@ -668,7 +700,7 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
       if (x === 'note') {
         await restore();
         if (!U.planId) { U.d.notes.push(t); saveDraft(); render(); pending = null; say(false, 'Уточнение сохранено в «Мои данные».'); proposal(); return; }
-        try { await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, b64text(t), 'other'); await reloadPlan(); render(); say(false, 'Уточнение сохранено в «Мои данные».'); }
+        try { await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, t, 'other'); await reloadPlan(); render(); say(false, 'Уточнение сохранено в «Мои данные».'); }
         catch (e) { fail(e, { editing: true }); }
         pending = null; proposal(); return;
       }
@@ -721,11 +753,13 @@ function dataDialog() {
   const qs = p?.clarifications?.questions || [];
   const canClar = p && ['needs_clarification', 'needs_more_evidence'].includes(p.build_status);
   const extra = [], localFiles = d.files.slice();
+  const refused = p ? [] : U.refused; // R9: отказы при выборе; до создания плана — общие с шагом 1
+  const chain = p && U.chain?.planId === U.planId ? U.chain : null; // R17: неотправленное из цепочки
   modal('Мои данные', `<p>Исправь данные или добавь новые. После сохранения ты вернёшься к этому же шагу.</p>
 <form id=editData><p class=hint>Обязательные поля отмечены <b class=req>*</b></p><label for=who>Имя</label><input id=who value="${esc(d.name)}"><label for=job>Роль<b class=req aria-hidden=true>*</b></label><input id=job value="${esc(d.role)}">
 <label for=quarter>Задачи квартала<b class=req aria-hidden=true>*</b> · по одной на строку</label>${canAnswers ? '' : '<p class=hint>Задачи можно изменить после сборки плана.</p>'}<textarea id=quarter rows=3 ${canAnswers ? '' : 'disabled'}>${esc(d.tasks.join('\n'))}</textarea><label for=tasks>Какую рабочую ситуацию сейчас важнее всего изменить?<b class=req aria-hidden=true>*</b></label><textarea id=tasks rows=4>${esc(d.story)}</textarea>
-<h3>Материалы</h3><div id=listFiles></div><input type=file id=extras accept=".pdf,.doc,.docx,.txt,.md,.csv,.xlsx" multiple style="display:none"><button type=button class=link id=attach>+ Добавить файлы</button>
-<h3>Дополнительные сведения</h3><div id=noteList></div><button type=button class=link id=more>+ Добавить уточнение</button>
+<h3>Материалы</h3><div id=listFiles></div><input type=file id=extras accept="${F.ACCEPT}" multiple style="display:none"><button type=button class=link id=attach>+ Добавить файлы</button>
+<h3>Дополнительные сведения</h3><div id=pendNotes></div><div id=noteList></div><button type=button class=link id=more>+ Добавить уточнение</button>
 ${d.choice.some(x => x >= 0) ? `<h3>Ответы на вопросы</h3>${canAnswers ? '' : '<p class=hint>Ответы на пять вопросов можно изменить после сборки плана.</p>'}<fieldset ${canAnswers ? '' : 'disabled'}>${V.answerFieldsHTML(d)}</fieldset>` : ''}
 ${qs.length ? `<h3>Ответы на уточняющие вопросы</h3>${canClar ? '' : '<p class=hint>Ответы уже учтены в плане.</p>'}<fieldset ${canClar ? '' : 'disabled'}>${qs.map(q => `<label for="x_${esc(q.id)}">${esc(q.text)}</label><textarea rows=3 id="x_${esc(q.id)}">${esc(U.clar[q.id] || p.clarifications.answers?.[q.id] || '')}</textarea>`).join('')}</fieldset>` : ''}
 ${p ? '<p class=hint>Готовые блоки останутся без изменений. Для правки отдельного пункта нажми «Изменить» рядом с ним.</p>' : ''}
@@ -733,10 +767,15 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
   $('#body [data-close]').onclick = () => dlg.close();
   const list = () => {
     const up = (p ? U.uploaded.filter(m => m.id !== 'm0') : []).map(m => `<div class=row><span>${esc(m.file_name)}${m.readable === false ? `<small class=reason>${esc(m.reason || 'Файл не читается')}</small>` : ''}</span><button type=button class=link data-del="${esc(m.id)}">Убрать</button></div>`);
-    const loc = (p ? extra : localFiles).map((f, i) => `<div class=row><span>${esc(f.name)}${p ? ' <small>будет загружен</small>' : f.lost ? ' <small class=lost>добавь файл заново</small>' : ''}</span><button type=button class=link data-loc="${i}">Убрать</button></div>`);
-    const big = (p ? U.tooBig : []).map((n, i) => `<div class=row><span>${esc(n)}<small class=lost>Файл больше 10 МБ</small></span><button type=button class=link data-big="${i}">Убрать</button></div>`);
-    $('#listFiles').innerHTML = [...up, ...big, ...loc].join('') || '<p class=hint>Материалов нет.</p>';
-    $$('[data-big]').forEach(b => { b.onclick = () => { U.tooBig.splice(+b.dataset.big, 1); list(); }; });
+    const mark = f => { const t = F.readMark(f); return t ? ` <small${f.lost ? ' class=lost' : ''}>${esc(t)}</small>` : ''; };
+    const loc = (p ? extra : localFiles).map((f, i) => `<div class=row><span>${esc(f.name)}${p && !f.reading ? ' <small>будет загружен</small>' : ''}${mark(f)}</span><button type=button class=link data-loc="${i}">Убрать</button></div>`);
+    const pend = (chain ? chain.items : []).map((it, i) => ({ it, i })).filter(x => x.it.state !== 'sent');
+    const pendRow = ({ it, i }) => `<div class=row><span>${esc(it.kind === 'note' ? it.text : it.name)} <small class=lost>${it.state === 'lost' ? 'добавь файл заново' : 'ещё не отправлен'}</small></span><button type=button class=link data-pend="${i}">Убрать</button></div>`;
+    const bad = refused.map((f, i) => `<div class=row><span>${esc(f.name)}<small class=reason>${esc(f.reason)}</small></span><button type=button class=link data-bad="${i}">Убрать</button></div>`);
+    $('#listFiles').innerHTML = [...up, ...pend.filter(x => x.it.kind === 'file').map(pendRow), ...loc, ...bad].join('') || '<p class=hint>Материалов нет.</p>';
+    $('#pendNotes').innerHTML = pend.filter(x => x.it.kind === 'note').map(pendRow).join('');
+    $$('[data-bad]').forEach(b => { b.onclick = () => { refused.splice(+b.dataset.bad, 1); list(); }; });
+    $$('[data-pend]').forEach(b => { b.onclick = () => { chain.items.splice(+b.dataset.pend, 1); savePending(chain); list(); }; });
     $$('[data-loc]').forEach(b => { b.onclick = () => { (p ? extra : localFiles).splice(+b.dataset.loc, 1); list(); }; });
     $$('[data-del]').forEach(b => {
       b.onclick = async () => {
@@ -748,7 +787,7 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
   };
   list();
   $('#attach').onclick = () => $('#extras').click();
-  $('#extras').onchange = async e => { await addFiles(e.target.files, p ? extra : localFiles); e.target.value = ''; list(); };
+  $('#extras').onchange = e => { addFiles(e.target.files, p ? extra : localFiles, refused, () => { if (dlg.open && $('#listFiles')) list(); }, chain?.items); e.target.value = ''; };
   const addNote = t => { const el = document.createElement('div'); el.className = 'row'; el.innerHTML = `<textarea aria-label="Уточнение" rows=2 placeholder="Что ещё учесть?">${esc(t)}</textarea><button type=button class=link>Убрать</button>`; el.querySelector('button').onclick = () => el.remove(); $('#noteList').append(el); if (!t) el.querySelector('textarea').focus(); };
   if (!p) d.notes.forEach(addNote);
   $('#more').onclick = () => addNote('');
@@ -767,6 +806,10 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
       const j = M.QUESTIONS[i].slice(2).indexOf(v); choice[i] = j < 0 ? M.OWN : j; own[i] = j < 0 ? v : '';
     }
     if ($('#a4') && +$('#a4').value >= 0) choice[4] = +$('#a4').value;
+    if (reading.size) { // E1: отправка ждёт окончания чтения файлов
+      const b = $('#editData .btn'); b.disabled = true; b.textContent = 'Читаю файлы…';
+      await waitReading(); b.disabled = false; b.textContent = 'Сохранить изменения';
+    }
     if (!p) { // до создания плана меняются только данные в браузере
       Object.assign(d, { name, role, story, tasks, notes, choice, own, files: localFiles });
       saveDraft(); closeModal(); render(); return;
@@ -793,8 +836,8 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
         if (tasksChanged) { const r = await api.replaceTasks(U.planId, U.plan.version, tasks); jobId = r.job_id || null; }
       }
       if (Object.keys(patch).length) await api.saveProfile(U.planId, patch);
-      for (const f of extra) { try { await api.upload(U.planId, f.name, f.b64 || '', undefined); } catch (x) { if (x.status === 413) tooBig(f.name); else throw x; } }
-      for (const t of notes) await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, b64text(t), 'other');
+      for (const f of extra) if (f.text != null) await api.upload(U.planId, f.name, f.text, undefined);
+      for (const t of notes) await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, t, 'other');
       if (canClar && qs.length) {
         const ans = { ...U.clar }; qs.forEach(q => { const el = $('#x_' + q.id); if (el) ans[q.id] = el.value; });
         await reloadPlan();
@@ -956,7 +999,7 @@ const ACT = {
     catch (e) { if (e.status === 401) return toLogin(); toast(e.message); return; }
     U.mode = 'plans'; render();
   },
-  'new-plan': () => { newJourney(); ++pollToken; Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, uploaded: [], chain: null, chainError: null, msgs: [], tooBig: [], reached: 0, d: loadDraft() || emptyDraft() }); store.set('ipr_last_plan', null); render(); },
+  'new-plan': () => { newJourney(); ++pollToken; Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, uploaded: [], chain: null, chainError: null, msgs: [], refused: [], reached: 0, d: loadDraft() || emptyDraft() }); store.set('ipr_last_plan', null); render(); },
   'open-plan': b => openPlan(b.dataset.id),
   'open-manager': b => openManager(b.dataset.id),
   'manager-back': () => { U.mode = 'flow'; render(); },
@@ -968,6 +1011,7 @@ const ACT = {
   data: () => dataDialog(),
   'pick-files': () => $('#file').click(),
   'file-remove': b => { U.d.files.splice(+b.dataset.i, 1); saveDraft(); render(); },
+  'refused-remove': b => { U.refused.splice(+b.dataset.i, 1); render(); },
   'note-remove': b => { U.d.notes.splice(+b.dataset.i, 1); saveDraft(); render(); },
   role: b => { U.d.role = b.dataset.v; saveDraft(); render(); $('#role')?.focus(); },
   'role-open': () => showRoles(true),

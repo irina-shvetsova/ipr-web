@@ -24,13 +24,13 @@ test('R40–R46: маршруты клиента совпадают с марш�
     return { status: r.status, ok: r.status < 400, json: async () => r.body };
   };
   const api = new HttpApi('/api', fetchImpl);
-  const b64 = s => Buffer.from(s).toString('base64');
 
   const { plan } = await api.createPlan({ profile: { name: 'Тест', role: 'Эксперт' }, tasks: ['Квартальная отчётность'], story: 'Отчёты приходится переписывать за коллег перед сдачей.', answers: { goal: { type: 'role' }, priority: 'Передать часть задач команде', time: '3' } });
   assert.equal(plan.answers.priority, 'Передать часть задач команде');
   const id = plan.plan_id;
-  const up = await api.upload(id, 'заметки.txt', b64('Коллеги говорят, что я долго согласую отчёты и переделываю чужую работу.'), 'other');
-  const extra = await api.upload(id, 'лишнее.txt', b64('Этот файл будет удалён до сборки плана.'));
+  const up = await api.upload(id, 'заметки.txt', 'Коллеги говорят, что я долго согласую отчёты и переделываю чужую работу.', 'other');
+  assert.equal((up.material || up).readable, true); // materials-upload R7: шлюз принял текст
+  const extra = await api.upload(id, 'лишнее.txt', 'Этот файл будет удалён до сборки плана.');
   const mid = (extra.material || extra).id || (await api.getPlan(id)).uploaded_materials.at(-1).id;
   await api.deleteMaterial(id, mid);
   assert.ok(!(await api.getPlan(id)).uploaded_materials.some(m => m.id === mid));
@@ -92,7 +92,7 @@ test('backlog-2026-12-17 Z1–Z3: смена зоны возвращает job_i
   const api = new HttpApi('/api', fetchImpl);
   const { plan } = await api.createPlan({ profile: { name: 'Тест', role: 'Эксперт' }, tasks: ['Квартальная отчётность'], story: 'Отчёты приходится переделывать за командой.', answers: {} });
   const id = plan.plan_id;
-  await api.upload(id, 'заметки.txt', Buffer.from('Коллеги говорят, что я долго согласую отчёты и переделываю чужую работу. Я не передаю задачи команде.').toString('base64'), 'other');
+  await api.upload(id, 'заметки.txt', 'Коллеги говорят, что я долго согласую отчёты и переделываю чужую работу. Я не передаю задачи команде.', 'other');
   await api.build(id); await Promise.all(jobs);
   let p = (await api.getPlan(id)).plan;
   if (p.build_status === 'needs_clarification') {

@@ -3,7 +3,8 @@ import {
   esc, n2, needsText, NEW_ROLE, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
   zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, summary, liveSteps,
   quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, buildReason, BOOKS_EXHAUSTED, BOOKS_NONE,
-} from './model.js?v=v12.1';
+} from './model.js?v=v12.2';
+import { ACCEPT, readMark, unsent } from './files.js?v=v12.2';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
@@ -63,12 +64,13 @@ ${mgr.length ? `<h2 class=sub>Планы сотрудников</h2>${mgr.map(p 
 export function dataHTML(U) {
   const d = U.d;
   const list = taskSuggestions(d.role, d.tasks);
-  const files = d.files.map((f, i) => `<div class=row style="overflow-wrap:anywhere"><span>${esc(f.name)}${f.lost ? ' <small class=lost>добавь файл заново</small>' : ''}</span><button class=link data-act="file-remove" data-i="${i}">Убрать</button></div>`).join('');
+  const files = d.files.map((f, i) => { const m = readMark(f); return `<div class=row style="overflow-wrap:anywhere"><span>${esc(f.name)}${m ? ` <small${f.lost ? ' class=lost' : ''}>${esc(m)}</small>` : ''}</span><button class=link data-act="file-remove" data-i="${i}">Убрать</button></div>`; }).join('')
+    + (U.refused || []).map((f, i) => `<div class=row style="overflow-wrap:anywhere"><span>${esc(f.name)}<small class=reason>${esc(f.reason)}</small></span><button class=link data-act="refused-remove" data-i="${i}">Убрать</button></div>`).join('');
   const kind = d.files.length === 1 ? `<div class=filetype><label for=kind>Тип документа</label><select id=kind data-bind="kind"><option value=360 ${d.files[0].kind === '360' ? 'selected' : ''}>Отчёт 360°</option><option value=other ${d.files[0].kind !== '360' ? 'selected' : ''}>Другой документ</option></select></div>` : '';
   const valid = [d.role.trim(), d.tasks.length || d.taskDraft.trim(), d.story.trim()];
   return `<div class="split setup">
 <aside><div class=guide><div class=welcome><div class=cap>Индивидуальный план развития</div><h1>План развития <br><em>на квартал</em></h1><p>Дальше — пять вопросов о твоих целях и возможностях. Затем ты сможешь настроить план под себя.</p></div>
-<div class=materials><h2>Материалы</h2><p>Подойдут отчёт 360°, прошлый ИПР, описание роли или заметки со встречи.</p><input id=file type=file multiple hidden style="display:none" accept=".pdf,.doc,.docx,.txt,.md,.csv,.xlsx"><button class=drop data-act="pick-files">${ICON.upload}Выбрать файлы<small>или перетащить их сюда</small></button>${files}${kind}</div><button class=reportIssue data-act="feedback"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 2H18V14H8L3 18V14H2Z M10 5V9M10 11V12"/></svg>Сообщить о проблеме</button></div></aside>
+<div class=materials><h2>Материалы</h2><p>Подойдут отчёт 360°, прошлый ИПР, описание роли или заметки со встречи.</p><input id=file type=file multiple hidden style="display:none" accept="${ACCEPT}"><button class=drop data-act="pick-files">${ICON.upload}Выбрать файлы<small>или перетащить их сюда</small></button>${files}${kind}</div><button class=reportIssue data-act="feedback"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 2H18V14H8L3 18V14H2Z M10 5V9M10 11V12"/></svg>Сообщить о проблеме</button></div></aside>
 <article>${U.hint}<div class=formTitle><h1>Мои данные</h1><small id=count aria-live=polite style="--pct:${valid.filter(Boolean).length * 100 / 3}%">Заполнено ${valid.filter(Boolean).length} из 3</small></div><p class=lead>Ответь на три вопроса, даже если прикладываешь отчёт 360°. Обязательные поля отмечены <b class=req>*</b></p>
 <div class=group><div class=pair><div><label id=roleTitle for=role class="${U.bad?.[0] ? 'bad' : ''}"><span>01</span> Твоя роль<b class=req aria-hidden=true>*</b></label><div class=roleInput><input id=role autocomplete=off aria-controls=roles aria-expanded=false required placeholder="Выбери или впиши свою роль" value="${esc(d.role)}" data-bind="role" data-act="role-open"><button class=roleArrow aria-label="Показать роли" data-act="role-toggle"><svg width=16 height=16 viewBox="0 0 16 16" fill=none stroke=currentColor stroke-width="1.4" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></button><div id=roles class=pick hidden>${ROLES.map(r => `<button aria-pressed="${d.role === r}" data-act="role" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div></div><div><label for=person>Имя</label><input id=person placeholder="Как тебя зовут?" value="${esc(d.name)}" data-bind="name"></div></div></div>
 <div class=group><div class="fieldtitle ${U.bad?.[1] ? 'bad' : ''}" id=taskTitle><span>02</span> Какие задачи у тебя в этом квартале?<b class=req aria-hidden=true>*</b></div><small id=tip>${d.role.trim() ? 'Выбери задачи по своей роли или добавь свои.' : 'Можно выбрать несколько задач. Подсказки зависят от роли.'}</small><div id=choices class=pick>${list.map(t => `<button aria-pressed="${d.tasks.includes(t)}" data-act="task" data-v="${esc(t)}">${esc(t)}</button>`).join('')}<button class=moreTask data-act="task-open">Добавить свою задачу</button></div>
@@ -94,7 +96,12 @@ export function questionHTML(U, i) {
 /** Ход сборки (R15), а также ошибки цепочки создания плана (R14) */
 export function buildHTML(U) {
   const j = U.job;
-  if (U.chainError) return `<div class=question role=alert>${U.hint}<span class=cap>План не создан до конца</span><h1 tabindex=-1>Не получилось отправить данные</h1><p>${esc(U.chainError)}</p><p>Повтор продолжит с этого места, второй план не появится.</p><div class=actions><button data-act="back">← К вопросам</button><button class=btn data-act="chain-retry">Повторить →</button></div></div>`;
+  if (U.chainError) {
+    // materials-upload R20, E5: что ещё не отправлено, и где это убрать
+    const left = unsent(U.chain?.items);
+    const rows = left.map(it => `<div class=row><span>${esc(it.kind === 'note' ? it.name.replace(/\.txt$/, '') : it.name)} <small class=lost>${it.state === 'lost' ? 'добавь файл заново' : 'ещё не отправлен'}</small></span></div>`).join('');
+    return `<div class=question role=alert>${U.hint}<span class=cap>План не создан до конца</span><h1 tabindex=-1>Не получилось отправить данные</h1><p>${esc(U.chainError)}</p>${rows}${left.length ? '<p>Повтори или убери файл в «Моих данных».</p>' : ''}<p>Повтор продолжит с этого места, второй план не появится.</p><div class=actions><button data-act="back">← К вопросам</button><button class=btn data-act="chain-retry">Повторить →</button></div></div>`;
+  }
   if (U.pollError) return `<div class=question role=alert>${U.hint}<span class=cap>Связь с сервером</span><h1 tabindex=-1>Не удалось узнать статус</h1><p>${esc(U.pollError)}</p><p>Сборка может продолжаться на сервере.</p><div class=actions><span></span><button class=btn data-act="poll-again">Проверить статус →</button></div></div>`;
   if (j?.status === 'failed') return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Сборка остановлена</h1><p>${esc(j.error || 'Сервис не завершил сборку.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Повторить сборку →</button></div></div>`;
   if (U.built) {
@@ -102,7 +109,7 @@ export function buildHTML(U) {
     if (!ready) return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Не получилось собрать план</h1><p>${esc(buildReason(U.plan) || 'ИИ не смог построить ни одной зоны развития.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Собрать ещё раз →</button></div></div>`;
     return `<div class=question role=status>${U.hint}<span class=cap>Сборка завершена</span><h1 tabindex=-1>План готов</h1><p>${ready === total ? `Собрано зон развития: ${esc(ready)}.` : `Собрано зон: ${esc(ready)} из ${esc(total)}. Недостающие можно дополнить в плане.`}</p><div class=actions><span></span><button class=btn data-act="open-built">Открыть план →</button></div></div>`;
   }
-  const steps = j?.steps?.length ? j.steps : ['Отправляю данные'];
+  const steps = j?.steps?.length ? j.steps : [U.reading ? 'Читаю файлы…' : 'Отправляю данные']; // materials-upload E1
   const cur = j?.current ?? 0;
   const has360 = U.d.files.some(f => f.kind === '360') || (U.uploaded || []).some(m => m.type_hint === '360');
   const final = U.phase === 'finalize';
