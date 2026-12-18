@@ -111,7 +111,7 @@ test('tester-feedback F2: понятный текст отказа и кнопк
 });
 
 test('tester-feedback F3: кнопки быстрых правок по полю', () => {
-  assert.deepEqual(M.chipsFor({ base: { op: 'set_list', field: 'reflection' } }), ['Короче', 'Добавить вопрос о прогрессе']);
+  assert.deepEqual(M.chipsFor({ base: { op: 'set_list', field: 'reflection' } }), ['Сделать конкретнее', 'Короче']);
   assert.deepEqual(M.chipsFor({ base: { op: 'edit_field', field: 'basis' } }), ['Объяснить подробнее']);
   assert.deepEqual(M.chipsFor({ base: { op: 'edit_step', index: 0 } }), ['Упростить действие', 'Уложить в 15 минут']);
   assert.deepEqual(M.chipsFor({ base: { op: 'edit_field', field: 'feedback_plan' }, text: 'Спроси коллегу' }), ['Предложить другой формат']);

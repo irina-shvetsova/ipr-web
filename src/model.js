@@ -27,10 +27,10 @@ const CHIP_TABLE = [
   [['selection_reason', 'basis', 'strength_basis'], ['Объяснить подробнее']],
   [['cost_if_nothing', 'other_approach', 'first_step_trigger', 'first_month', 'comfort', 'risk', 'control', 'if_rollback'], ['Сделать конкретнее', 'Короче']],
   [['steps'], ['Упростить действие', 'Уложить в 15 минут']],
-  [['learning_goal'], ['Сделать конкретнее', 'Как применить в работе']],
-  [['reflection'], ['Короче', 'Добавить вопрос о прогрессе']],
+  [['learning_goal'], ['Сделать конкретнее', 'Короче']],
+  [['reflection'], ['Сделать конкретнее', 'Короче']],
   [['feedback_plan'], ['Предложить другой формат', 'Без наставника']],
-  [['review_plan'], ['Сделать конкретнее', 'Реже или чаще']],
+  [['review_plan'], ['Сделать конкретнее', 'Короче']],
   [['manager_need'], ['Уточнить поддержку', 'Короче']],
 ];
 /** Кнопки быстрых правок для пункта (tester-feedback F3, E3). item: { base, text } из окна правки */
@@ -226,7 +226,7 @@ export function blockItems(plan, zone, k) {
     ];
   } else if (k === 1) {
     items = [
-      F('Первый шаг', 'first_step_trigger', d),
+      F('Ситуация для практики', 'first_step_trigger', d),
       L('Как начать: первые недели', 'first_month', d),
       ...stepGroups(d).map(g => ({ kind: 'steps', label: g.when, field: 'steps', value: g.steps })),
       F('Что будет непривычно', 'comfort', d, { group: 'Подводные камни' }),
@@ -290,6 +290,80 @@ export function workloadLine(plan) {
   if (!w || !Number.isFinite(w.usable_budget_minutes)) return null;
   return { peak: w.weekly_peak_minutes || 0, budget: w.usable_budget_minutes, over: (w.weekly_peak_minutes || 0) > w.usable_budget_minutes };
 }
+/** tester-feedback R19: строка нагрузки словами */
+export function workloadText(w) {
+  return w.over
+    ? `Практика займёт до ${w.peak} мин в самую загруженную неделю — больше, чем ${w.budget} мин на действия. Сократи действия или согласуй больше времени`
+    : `Практика займёт до ${w.peak} мин в самую загруженную неделю. На действия у тебя около ${w.budget} мин в неделю, остальное — запас`;
+}
+
+// ---------------------------------------------------------------- tester-feedback R21–R24: рекомендация по времени
+
+/** R21: рекомендованное число зон по ответу о времени — та же таблица, что TIME_OPTIONS в core; нет ответа — null (E9) */
+const TIME_ZONES = { '1': 1, '3': 2, '5': 3, '0': 1 };
+export const recommendedZones = plan => TIME_ZONES[plan?.answers?.time] ?? null;
+const plural = (n, one, few, many) => { const a = n % 100, b = n % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; };
+export const zonesWord = n => plural(n, 'зона', 'зоны', 'зон');
+const CHECK = 'Проверь, подходят ли тебе навыки и ожидаемые результаты.';
+/** R22: подзаголовок блока «Зоны развития» */
+export function zonesLead(plan) {
+  const t = plan?.answers?.time, n = recommendedZones(plan);
+  if (t === '1' || t === '3') return `С твоим временем (${QUESTIONS[4][2 + TIME_IDS.indexOf(t)].toLowerCase()} в неделю) лучше ${n} ${zonesWord(n)}. ${CHECK}`;
+  if (t === '0') return `Сейчас у тебя мало времени на развитие: лучше 1 зона. ${CHECK}`;
+  return BLOCK_LEADS[0];
+}
+/** R23: счётчик зон и предупреждение, если зон больше рекомендованного */
+export function zonesCounter(plan, count) {
+  const n = recommendedZones(plan);
+  if (n == null) return { text: `${count} из 3 зон`, warn: '' };
+  return { text: `${count} ${zonesWord(count)} · рекомендуем ${n}`, warn: count > n ? 'Зон больше, чем помещается в твоё время: действия придётся сокращать' : '' };
+}
+/** R24: строка в окне «Добавить зону», когда зон уже столько, сколько помещается во время */
+export function zonesFullNote(plan, count) {
+  const n = recommendedZones(plan);
+  return n != null && count >= n ? 'Сейчас зон уже столько, сколько помещается в твоё время. Новая зона добавит нагрузку' : '';
+}
+
+// ---------------------------------------------------------------- tester-feedback R7: просьбы про зоны в демо (как в core tutor.js)
+
+const ZONE_WORD = /(?:^|[^а-яё])зон[уы](?![а-яё])/i;
+const ZONE_VERB = /(добав|замен|убер|убра|удал)[а-яё]*[\s,]+(?:(?!(?:в|во|для|из|по|к|на|у|с|со|рамках|шаг[а-яё]*|действи[а-яё]*|пункт[а-яё]*)[\s,])[а-яё]+[\s,]+){0,3}зон[уы](?![а-яё])/i;
+const ASK_PREFIX = /^Зона «[^»]*»(?:, блок «[^»]*»)?(?:, пункт «[^»]*»)?: /; // префикс, который дописывает фронт
+const afterText = (t, rx, zoneWord) => {
+  const m = t.match(rx);
+  const rest = m ? t.slice(m.index + m[0].length) : '';
+  return (zoneWord ? rest.replace(/^\s*развити[а-яё]*/i, '') : rest).replace(/^[\s\-–—:,.]+/, '').replace(/^(про|о|об|по|на)\s+/i, '').replace(/[\s.!?]+$/, '').trim().slice(0, 300);
+};
+export function zoneAsk(message) {
+  const t = String(message || '').replace(ASK_PREFIX, '');
+  const v = t.match(ZONE_VERB)?.[1]?.toLowerCase();
+  if (!v) return null;
+  if (v === 'замен') return { intent: 'zone_replace', text: afterText(t, /(?:^|\s)(?:на|про)\s+/i) };
+  if (v !== 'добав') return { intent: 'zone_remove', text: '' };
+  return { intent: 'zone_add', text: afterText(t, ZONE_WORD, true) };
+}
+/** Ответ на просьбу про зону: { reply, ui_action? } — тексты R3–R5 */
+export function zoneReply(plan, ask, hid = null) {
+  const zs = zones(plan);
+  const q = x => (/[«»"]/.test(x) ? x : `«${x}»`);
+  const names = zs.map(z => q(zoneTitle(z)));
+  const list = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} или ${names.at(-1)}`;
+  const z = hid ? zs.find(x => x.hid === hid) : null;
+  const filled = ask.text ? ' Я подставил твой текст, проверь его' : '';
+  if (ask.intent === 'zone_add') {
+    if (zs.length < 3) return { reply: `Добавить зону можно в окне выбора зон.${filled}`, ui_action: { kind: 'zone_add', text: ask.text } };
+    if (z) return { reply: 'В плане уже три зоны. Замени одну из них', ui_action: { kind: 'zone_replace', text: ask.text, hid: z.hid } };
+    return { reply: `В плане уже три зоны. Замени одну из них. Какую зону заменить: ${list}?` };
+  }
+  if (!z) return { reply: `Какую зону ${ask.intent === 'zone_replace' ? 'заменить' : 'убрать'}: ${list}?` };
+  if (ask.intent === 'zone_replace') return { reply: `Заменить зону ${q(zoneTitle(z))} можно в окне выбора зон.${filled}`, ui_action: { kind: 'zone_replace', text: ask.text, hid: z.hid } };
+  if (zs.length <= 1) return { reply: 'В плане одна зона, её нельзя убрать. Её можно заменить в окне выбора зон' };
+  return { reply: `Убрать зону ${q(zoneTitle(z))} можно в окне подтверждения`, ui_action: { kind: 'zone_remove', hid: z.hid } };
+}
+/** R6: подпись кнопки под ответом чата */
+export const UI_ACTION_LABELS = { zone_add: 'Добавить зону →', zone_replace: 'Заменить зону →', zone_remove: 'Убрать зону →' };
+/** R16: подтверждение удаления действия: срок шага как есть, со строчной буквы («на январь», «на каждую неделю») */
+export const removeStepQuestion = when => `Действие на ${String(when || '').toLowerCase()} исчезнет из плана. Удалить?`;
 
 /** Тексты пунктов блока для сравнения «до/после» правки тьютора */
 export function blockTexts(plan, hid, k) {
