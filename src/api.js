@@ -62,7 +62,8 @@ export class HttpApi {
   async verify(token, persist = true) { const r = await this.req('POST', '/auth/verify', { token }); this.setSession(r.session, persist); return r; }
   listPlans() { return this.req('GET', '/plans'); }
   createPlan(body) { return this.req('POST', '/plans', body); }
-  upload(planId, name, base64, typeHint) { return this.req('POST', `/plans/${planId}/materials`, { file_name: name, content_base64: base64, ...(typeHint ? { type_hint: typeHint } : {}) }); }
+  /** materials-upload R7: на шлюз уходит только текст, извлечённый в браузере; file_name исходный */
+  upload(planId, name, text, typeHint) { return this.req('POST', `/plans/${planId}/materials`, { file_name: name, text: String(text ?? ''), ...(typeHint ? { type_hint: typeHint } : {}) }); }
   deleteMaterial(planId, mid) { return this.req('DELETE', `/plans/${planId}/materials/${encodeURIComponent(mid)}`); }
   saveProfile(planId, patch) { return this.req('PUT', `/plans/${planId}/profile`, patch); }
   setAnswer(planId, key, value) { return this.req('PUT', `/plans/${planId}/answers/${key}`, { value }); }
@@ -99,7 +100,6 @@ export class HttpApi {
   }
 }
 
-const BINARY = /\.(pdf|docx?|xlsx?|jpe?g|png)$/i;
 const SHORT = t => { const s = String(t || '').split(/(?<=[.!?])\s+/)[0]; return s.length < String(t || '').length ? s : String(t || '').slice(0, Math.max(40, Math.round(String(t || '').length * 0.6))).replace(/\s+\S*$/, '') + '.'; };
 
 /**
@@ -120,10 +120,11 @@ export class DemoApi {
     this.files = [];
     return { plan: this.state };
   }
-  async upload(planId, name) {
+  /** R22: текст прочитан в браузере, как у HttpApi; пустой текст — «Файл пустой» */
+  async upload(planId, name, text) {
     const id = `m${this.files.length + 1}`;
-    const readable = !BINARY.test(name);
-    this.files.push({ id, file_name: name, readable, reason: readable ? null : 'Формат пока не читается. В демо подойдут текстовые файлы.' });
+    const readable = Boolean(String(text ?? '').trim());
+    this.files.push({ id, file_name: name, readable, reason: readable ? null : 'Файл пустой' });
     return { material: this.files.at(-1) };
   }
   async deleteMaterial(planId, mid) { this.files = (this.files || []).filter(f => f.id !== mid); return { ok: true, plan: this.state }; }

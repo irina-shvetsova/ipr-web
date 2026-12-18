@@ -10,7 +10,8 @@ const wait = async (api, id) => { for (;;) { const { job } = await api.job(id); 
 test('R36–R39: демо проходит путь до готового плана без запросов к шлюзу', async () => {
   const api = new DemoApi('demo.json', fetchSnap);
   const { plan } = await api.createPlan({ profile: { name: 'Марина' } });
-  await api.upload(plan.plan_id, 'отчёт.pdf');
+  const up = await api.upload(plan.plan_id, 'отчёт.pdf', 'Текст отчёта 360, прочитанный в браузере.');
+  assert.equal(up.material.readable, true); // materials-upload R22
   const b = await api.build(plan.plan_id);
   api.job0.t -= 1e6; // не ждать шаги
   assert.equal((await wait(api, b.job_id)).status, 'needs_clarification');
