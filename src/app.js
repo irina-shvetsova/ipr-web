@@ -986,7 +986,7 @@ const ACT = {
   },
   'chain-retry': () => runChain(),
   'poll-again': () => poll(U.jobId),
-  'open-plan': () => { U.built = null; goForPlan(); },
+  'open-built': () => { U.built = null; goForPlan(); },
   'check-answers': () => { if (U.plan?.clarifications?.questions?.length) { U.step = 'clarify'; clarDraft(); U.ci = 0; render(); } else dataDialog(); },
   rebuild: () => rebuild(),
   'clar-back': () => { if (U.ci > 0) { U.ci--; render(); } },

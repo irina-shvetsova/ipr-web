@@ -100,7 +100,7 @@ export function buildHTML(U) {
   if (U.built) {
     const { ready, total } = U.built;
     if (!ready) return `<div class=question role=alert>${U.hint}<span class=cap>Сборка</span><h1 tabindex=-1>Не получилось собрать план</h1><p>${esc(buildReason(U.plan) || 'ИИ не смог построить ни одной зоны развития.')}</p><div class=actions><button data-act="check-answers">Проверить ответы</button><button class=btn data-act="rebuild">Собрать ещё раз →</button></div></div>`;
-    return `<div class=question role=status>${U.hint}<span class=cap>Сборка завершена</span><h1 tabindex=-1>План готов</h1><p>${ready === total ? `Собрано зон развития: ${esc(ready)}.` : `Собрано зон: ${esc(ready)} из ${esc(total)}. Недостающие можно дополнить в плане.`}</p><div class=actions><span></span><button class=btn data-act="open-plan">Открыть план →</button></div></div>`;
+    return `<div class=question role=status>${U.hint}<span class=cap>Сборка завершена</span><h1 tabindex=-1>План готов</h1><p>${ready === total ? `Собрано зон развития: ${esc(ready)}.` : `Собрано зон: ${esc(ready)} из ${esc(total)}. Недостающие можно дополнить в плане.`}</p><div class=actions><span></span><button class=btn data-act="open-built">Открыть план →</button></div></div>`;
   }
   const steps = j?.steps?.length ? j.steps : ['Отправляю данные'];
   const cur = j?.current ?? 0;
