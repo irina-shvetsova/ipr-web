@@ -1,4 +1,5 @@
 // Клиент шлюза ipr-core и демо-режим без шлюза (снимки demo/plan_demo.json).
+import { zoneAsk, zoneReply } from './model.js?v=v12.3';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
@@ -74,7 +75,8 @@ export class HttpApi {
   submitClarifications(planId, version, answers) { return this.req('POST', `/plans/${planId}/clarifications`, { version, answers }); }
   retryDirections(planId) { return this.req('POST', `/plans/${planId}/retry-directions`); }
   getPlan(planId, view) { return this.req('GET', `/plans/${planId}${view ? `?view=${view}` : ''}`); }
-  ops(planId, ops, label) { return this.req('POST', `/plans/${planId}/ops`, { ops, label }); }
+  /** extra: { review_confirmed, review_note } — человек применяет черновик после замечания проверки (tester-feedback R15) */
+  ops(planId, ops, label, extra = {}) { return this.req('POST', `/plans/${planId}/ops`, { ops, label, ...extra }); }
   /** target: { hid, base } — зона и пункт, из которых открыт чат; правка без явной зоны уходит в неё */
   tutor(planId, message, target = null) { return this.req('POST', `/plans/${planId}/tutor`, target ? { message, target } : { message }); }
   versions(planId) { return this.req('GET', `/plans/${planId}/versions`); }
@@ -174,6 +176,9 @@ export class DemoApi {
   }
   /** Заготовки чата (R39). target: { hid, base } — пункт, из которого открыт чат */
   async tutor(planId, message, target = null) {
+    // tester-feedback R7, E2: просьба про зону — подсказка и кнопка в окно зон, план не меняется
+    const ask = zoneAsk(message);
+    if (ask) return { plan: this.state, changes: [], ...zoneReply(this.state, ask, target?.base ? target.hid : null) }; // из зоны — только окно правки пункта
     const m = String(message).toLowerCase();
     if (/меньше времени|30 минут|сократи практик|уложить в 15/.test(m)) {
       const v = clone(this.snap.variants['time:1']);

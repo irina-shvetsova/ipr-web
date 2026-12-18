@@ -1,10 +1,10 @@
 // HTML экранов и окон по макету v10. Весь текст из плана и ввода проходит через esc (R4).
 import {
   esc, n2, needsText, NEW_ROLE, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
-  zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, summary, liveSteps,
+  zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, workloadText, zonesLead, zonesCounter, summary, liveSteps,
   quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, buildReason, BOOKS_EXHAUSTED, BOOKS_NONE,
-} from './model.js?v=v12.2';
-import { ACCEPT, readMark, unsent } from './files.js?v=v12.2';
+} from './model.js?v=v12.3';
+import { ACCEPT, readMark, unsent } from './files.js?v=v12.3';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
@@ -194,7 +194,7 @@ function workloadHTML(plan) {
   const w = workloadLine(plan);
   const warns = plan.methodology_warnings || [];
   if (!w && !warns.length) return '';
-  return `<div class="box load${w?.over ? ' over' : ''}">${w ? `<small>Нагрузка</small><p>Пик в неделю: ${esc(w.peak)} мин из ${esc(w.budget)}</p>` : ''}${warns.map(x => `<p class=warn>${esc(x)}</p>`).join('')}</div>`;
+  return `<div class="box load${w?.over ? ' over' : ''}">${w ? `<small>Нагрузка</small><p>${esc(workloadText(w))}</p>` : ''}${warns.map(x => `<p class=warn>${esc(x)}</p>`).join('')}</div>`;
 }
 
 export function bannersHTML(plan) {
@@ -208,10 +208,11 @@ export function bannersHTML(plan) {
 
 export function workHTML(U, k, hint) {
   const p = U.plan, zs = zones(p);
+  const counter = zonesCounter(p, zs.length); // tester-feedback R23, E9
   const top = k === 0
-    ? `<div class=row><span>${zs.length} из 3 зон</span>${zs.length < 3 && !U.zoneBusy?.size ? '<button class=plus data-act="zone-add">+ Добавить зону</button>' : ''}</div><div class=box>${p.answers?.priority ? `<small>Твоя рабочая задача</small><p>${esc(p.answers.priority)}</p>` : ''}<small>Рабочая ситуация</small><p>${esc(p.development_request || '—')}</p></div>`
+    ? `<div class=row><span>${esc(counter.text)}</span>${zs.length < 3 && !U.zoneBusy?.size ? '<button class=plus data-act="zone-add">+ Добавить зону</button>' : ''}</div>${counter.warn ? `<p class=warn role=status>${esc(counter.warn)}</p>` : ''}<div class=box>${p.answers?.priority ? `<small>Твоя рабочая задача</small><p>${esc(p.answers.priority)}</p>` : ''}<small>Рабочая ситуация</small><p>${esc(p.development_request || '—')}</p></div>`
     : `<button class=link data-act="block" data-k="0">← К зонам развития</button>${k === 1 ? workloadHTML(p) : ''}`;
-  return `<div class="split work"><aside><div class=rail><div class=cap>Шаг 03 / 04</div><h2>Работа с планом</h2>${BLOCKS.map((v, i) => `<button class="block ${k === i ? 'selected' : ''}" data-act="block" data-k="${i}"><em>${n2(i)}</em>${v}</button>`).join('')}<p style="margin-top:auto;padding-top:28px;font-size:14px">Можно вернуться к любому блоку. Все изменения сохраняются на сервере.</p></div></aside><article>${U.hint}${bannersHTML(p)}<div class=tools><span class=cap>Блок ${k + 1} из 5</span>${dataButton()}</div><h1 tabindex=-1>${BLOCKS[k]}</h1><p>${BLOCK_LEADS[k]}</p>
+  return `<div class="split work"><aside><div class=rail><div class=cap>Шаг 03 / 04</div><h2>Работа с планом</h2>${BLOCKS.map((v, i) => `<button class="block ${k === i ? 'selected' : ''}" data-act="block" data-k="${i}"><em>${n2(i)}</em>${v}</button>`).join('')}<p style="margin-top:auto;padding-top:28px;font-size:14px">Можно вернуться к любому блоку. Все изменения сохраняются на сервере.</p></div></aside><article>${U.hint}${bannersHTML(p)}<div class=tools><span class=cap>Блок ${k + 1} из 5</span>${dataButton()}</div><h1 tabindex=-1>${BLOCKS[k]}</h1><p>${esc(k === 0 ? zonesLead(p) : BLOCK_LEADS[k])}</p>
 ${top}
 ${zoneRowsHTML(U, p, k)}${k === 4 ? meetingHTML(p) : ''}
 ${dockHTML(hint)}${actions(k ? 'Назад' : 'Назад', NEXT_LABELS[k], 'next-block')}</article></div>`;

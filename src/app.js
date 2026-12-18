@@ -1,9 +1,9 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.2';
-import * as M from './model.js?v=v12.2';
-import * as V from './views.js?v=v12.2';
-import * as F from './files.js?v=v12.2';
-import { loadLib } from './libs.js?v=v12.2';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.3';
+import * as M from './model.js?v=v12.3';
+import * as V from './views.js?v=v12.3';
+import * as F from './files.js?v=v12.3';
+import { loadLib } from './libs.js?v=v12.3';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -29,8 +29,14 @@ let pollToken = 0, lastKey = '';
 
 // ---------------------------------------------------------------- общее
 
-let toastT;
-function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 4200); }
+let toastT, toastUndo = null;
+/** action: { label, run, version } — кнопка в тосте (tester-feedback R17); тост с кнопкой виден 8 секунд */
+function toast(t, action = null) {
+  const el = $('#toast'); el.textContent = t; toastUndo = action;
+  if (action) { const b = document.createElement('button'); b.type = 'button'; b.textContent = action.label; b.onclick = () => { hideToast(); action.run(); }; el.append(' ', b); }
+  el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(hideToast, action ? 8000 : 4200);
+}
+function hideToast() { $('#toast').classList.remove('show'); toastUndo = null; }
 function toLogin() { U.mode = 'login'; U.loginSent = null; dlg.open && dlg.close(); render(); }
 /** Ошибка действия: 401 — вход (E2), 409 при правке — план изменился в другой вкладке (E12) */
 async function fail(e, { editing = false } = {}) {
@@ -55,6 +61,8 @@ function savePending(c) {
 const loadPending = id => { try { return F.pendingRestore(JSON.parse(localGet(pendKey(id)) || 'null')); } catch { return []; } };
 
 function setPlan(plan, uploaded) {
+  // tester-feedback E7: «Вернуть» после удаления исчезает при следующей правке плана
+  if (toastUndo && plan.version !== toastUndo.version) hideToast();
   U.plan = plan; U.planId = plan.plan_id;
   if (uploaded) U.uploaded = uploaded;
   store.set('ipr_last_plan', plan.plan_id);
@@ -477,9 +485,9 @@ async function submitClar() {
 // ---------------------------------------------------------------- правки плана
 
 /** POST /ops. Возвращает null при ошибке, { review } если шлюз попросил уточнить действие */
-async function applyOps(ops, label) {
+async function applyOps(ops, label, extra = {}) {
   try {
-    const r = await api.ops(U.planId, ops, label);
+    const r = await api.ops(U.planId, ops, label, extra);
     if (r.action_review) return { review: M.reviewHTML(r.action_review, ops.find(o => o.hypothesis_id)?.hypothesis_id) };
     setPlan(r.plan); render();
     if (r.rejected?.length) toast(`Не применено: ${r.rejected[0].why}`);
@@ -507,12 +515,26 @@ const textOf = (plan, base) => {
   return Array.isArray(d[base.field]) ? d[base.field].join('\n') : d[base.field] || '';
 };
 
+/** tester-feedback R6: ответ чата с кнопкой в окно зон */
+function uiActionHTML(reply, ui) {
+  const label = ui && M.UI_ACTION_LABELS[ui.kind];
+  if (!label) return null;
+  return `${esc(reply || '')}<br><button type=button class=plus data-ui-kind="${esc(ui.kind)}" data-ui-hid="${esc(ui.hid || '')}" data-ui-text="${esc(ui.text || '')}">${esc(label)}</button>`;
+}
+/** Кнопка из ответа: окно зон поверх чата; подтверждает сам человек */
+function runUiAction({ uiKind, uiHid, uiText }) {
+  if (uiHid && !(U.plan.selected || []).includes(uiHid)) { toast('Этой зоны уже нет в плане.'); return; }
+  if (uiKind === 'zone_remove') removeZoneDialog(uiHid);
+  else zoneDialog(uiKind === 'zone_replace' ? uiHid : null, uiText || '');
+}
+
 /** Окно правки пункта (R25, R26): чат с ИИ или вручную. Чат применяет правку сразу, «Отмена» возвращает версию (вариант A) */
 function editDialog(hid, field, stepIndex) {
   const item = itemOf(hid, field, stepIndex);
   const z = M.zones(U.plan)[item.zi];
   const chips = M.chipsFor(item);
-  let manual = false, edited = item.text, minutes = item.minutes, request = '', result = '', tutorText = '', turns = [], v0 = null, busy = false;
+  // draftNote: замечание проверки к черновику ИИ — «Применить» тогда подтверждает правку (tester-feedback R14, R15); showResult: E5
+  let manual = false, edited = item.text, minutes = item.minutes, request = '', result = '', tutorText = '', turns = [], v0 = null, busy = false, draftNote = '', showResult = false;
   const restore = async () => { if (v0 == null) return; const v = v0; v0 = null; try { const r = await api.restore(U.planId, v); setPlan(r.plan); render(); } catch (e) { fail(e); } };
   const draw = () => {
     modal(item.label, `<div class=fieldChat>
@@ -521,16 +543,26 @@ function editDialog(hid, field, stepIndex) {
 <div class=original><small>Сейчас в плане</small><p>${esc(item.text)}</p></div>
 ${manual ? `<form id=handForm><label for=hand>Твоя формулировка${item.base.op === 'set_list' ? ' · по одной на строку' : ''}</label><textarea id=hand rows=6 required>${esc(edited)}</textarea>${stepIndex != null ? `<label for=mins>Время, минут</label><input id=mins type=number min=1 max=240 value="${esc(minutes)}">` : ''}<div class=row><button type=button data-close>Отмена</button><button class=btn>Сохранить</button></div></form>`
     : `<div aria-live=polite>${turns.map(([q, a, html], j) => `<div class=talk><small>Ты</small><p>${esc(q)}</p>${a ? `<small>ИИ</small><p>${html || esc(a)}</p>` : ''}</div>`).join('')}</div>
-${turns.length ? `<div class=result><label for=suggestion>Предложение ИИ</label><textarea id=suggestion rows=5>${esc(result)}</textarea><div class=row><button id=change>Доработать</button><button class=btn id=applyField>Применить</button></div></div>` : ''}
+${showResult ? `<div class=result><label for=suggestion>Предложение ИИ</label><textarea id=suggestion rows=5>${esc(result)}</textarea><div class=row><button id=change>Доработать</button><button class=btn id=applyField>Применить</button></div></div>` : ''}
 <form id=fieldForm><label for=prompt>${turns.length ? 'Что ещё изменить?' : 'Что хочешь изменить?'}</label>
 <textarea id=prompt rows=3 placeholder="Опиши, что тебе не подходит или что важно учесть" required>${esc(request)}</textarea>
 ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button data-prompt="${j}">${esc(p)}</button>`).join('')}</div>` : ''}
 <div class=row><button type=button data-close>Отмена</button><button class=btn${busy ? ' disabled' : ''}>${busy ? 'ИИ думает…' : 'Отправить →'}</button></div></form>`}
-<div class=err role=alert></div>${stepIndex != null && M.liveSteps(item.d) > 1 ? '<button class=danger id=erase>Удалить запись</button>' : ''}</div>`, restore);
+<div class=err role=alert></div>${stepIndex != null && M.liveSteps(item.d) > 1 ? '<button class=danger id=erase>Удалить действие</button>' : ''}</div>`, restore);
     $('#askMode').onclick = () => { manual = false; draw(); };
     $('#handMode').onclick = () => { manual = true; draw(); };
     $$('#body [data-close]').forEach(b => { b.onclick = () => dlg.close(); });
-    if ($('#erase')) $('#erase').onclick = async () => { const r = await applyOps([{ op: 'remove_step', hypothesis_id: hid, index: stepIndex }], 'удалено действие'); if (r && !r.review) closeModal(); else if (r?.review) $('.fieldChat .err').innerHTML = r.review; };
+    $$('#body [data-ui-kind]').forEach(b => { b.onclick = () => runUiAction(b.dataset); });
+    // tester-feedback R16, R17: подтверждение с месяцем, после удаления — «Вернуть» на 8 секунд
+    if ($('#erase')) $('#erase').onclick = async () => {
+      if (!confirm(M.removeStepQuestion(item.d.steps[stepIndex]?.when))) return;
+      const before = U.plan.version;
+      const r = await applyOps([{ op: 'remove_step', hypothesis_id: hid, index: stepIndex }], 'удалено действие');
+      if (r?.review) { $('.fieldChat .err').innerHTML = r.review; return; }
+      if (!r) return;
+      closeModal();
+      toast('Действие удалено', { label: 'Вернуть', version: U.plan.version, run: async () => { try { const x = await api.restore(U.planId, before); setPlan(x.plan); render(); } catch (e) { fail(e, { editing: true }); } } });
+    };
     if (manual) {
       $('#hand').oninput = e => { edited = e.target.value; };
       if ($('#mins')) $('#mins').oninput = e => { minutes = e.target.value; };
@@ -556,7 +588,7 @@ ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button da
       $('#suggestion').oninput = e => { result = e.target.value; };
       $('#applyField').onclick = async () => {
         if (!result.trim()) { $('.fieldChat .err').textContent = 'Введи текст для сохранения.'; return; }
-        if (result.trim() !== tutorText.trim()) { const r = await applyOps([M.editOp(item.base, result)], 'правка через тьютора'); if (!r || r.review) { if (r?.review) $('.fieldChat .err').innerHTML = r.review; return; } }
+        if (result.trim() !== tutorText.trim()) { const r = await applyOps([M.editOp(item.base, result)], 'правка через тьютора', draftNote ? { review_confirmed: true, review_note: draftNote } : {}); if (!r || r.review) { if (r?.review) $('.fieldChat .err').innerHTML = r.review; return; } }
         v0 = null; closeModal();
       };
       $('#change').onclick = () => $('#prompt').focus();
@@ -569,12 +601,17 @@ ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button da
       try {
         const msg = `Зона «${M.zoneTitle(z)}», блок «${M.BLOCKS[item.k]}», пункт «${item.label}»: ${q.trim()}`;
         const r = await api.tutor(U.planId, msg, { hid, base: item.base });
-        if (r.action_review) { turns.push([q.trim(), M.reviewText(r.action_review), M.reviewHTML(r.action_review, hid)]); }
+        if (r.action_review) {
+          turns.push([q.trim(), M.reviewText(r.action_review), M.reviewHTML(r.action_review, hid)]);
+          // R14: черновик второй попытки — в поле «Предложение ИИ»; E5: без черновика поля нет
+          if (r.draft) { result = r.draft; tutorText = ''; draftNote = r.action_review.assessments.map(a => a.reason).filter(Boolean).join(' ').slice(0, 800); showResult = true; }
+          else { draftNote = ''; showResult = false; }
+        }
         else {
           if (r.plan && r.plan.version !== before) { if (v0 == null) v0 = before; setPlan(r.plan); render(); afterEdit(r); }
           tutorText = textOf(U.plan, item.base);
-          result = tutorText;
-          turns.push([q.trim(), tutorText === item.text ? `${r.reply || ''} Этот пункт ИИ не изменил.`.trim() : r.reply || '']);
+          result = tutorText; draftNote = ''; showResult = true;
+          turns.push([q.trim(), r.reply || '', uiActionHTML(r.reply, r.ui_action)]); // R12: без приписки «не изменил»
         }
         request = '';
       } catch (e) { await fail(e, { editing: true }); }
@@ -617,13 +654,15 @@ async function changeZones(selected, busyKey, ops = null) {
     await reloadPlan().catch(() => {});
   } finally { if (!queued) { U.zoneBusy = new Set(); render(); } }
 }
-function zoneDialog(replaceHid = null) {
+/** text: суть зоны из просьбы в чате, подставляется в «Своя зона» (tester-feedback R6) */
+function zoneDialog(replaceHid = null, text = '') {
   const opts = M.zoneOptions(U.plan);
   const sel = U.plan.selected || [];
+  const full = replaceHid ? '' : M.zonesFullNote(U.plan, M.zones(U.plan).length); // R24
   const next = hid => replaceHid ? sel.map(x => x === replaceHid ? hid : x) : [...sel, hid];
-  modal(replaceHid ? 'Заменить зону' : 'Добавить зону', `<p>${replaceHid ? 'Практика и другие записи этой зоны будут заменены. Остальные зоны сохранятся.' : 'Выбери ещё одно направление. Текущие зоны и правки сохранятся.'}</p>
+  modal(replaceHid ? 'Заменить зону' : 'Добавить зону', `<p>${replaceHid ? 'Практика и другие записи этой зоны будут заменены. Остальные зоны сохранятся.' : 'Выбери ещё одно направление. Текущие зоны и правки сохранятся.'}</p>${full ? `<p class=warn>${esc(full)}</p>` : ''}
 ${opts.map(o => `<button class=opt data-zone="${esc(o.hid)}"><span><b>${esc(o.topic)}</b>${o.reason ? `<small class=reason>${esc(o.reason)}</small>` : ''}</span><span>→</span></button>`).join('') || '<p class=empty>Других направлений в разборе нет. Можно описать свою зону.</p>'}
-<form id=ownZone><label for=ownText>Своя зона</label><textarea id=ownText rows=3 placeholder="Опиши рабочую ситуацию, которую хочешь изменить"></textarea><div class=err role=alert></div><button class=btn>${replaceHid ? 'Заменить на свою зону' : 'Добавить свою зону'}</button></form>`);
+<form id=ownZone><label for=ownText>Своя зона</label><textarea id=ownText rows=3 placeholder="Опиши рабочую ситуацию, которую хочешь изменить">${esc(text)}</textarea><div class=err role=alert></div><button class=btn>${replaceHid ? 'Заменить на свою зону' : 'Добавить свою зону'}</button></form>`);
   $$('[data-zone]').forEach(b => { b.onclick = () => changeZones(next(b.dataset.zone), replaceHid || 'new'); });
   $('#ownZone').onsubmit = e => {
     e.preventDefault();
@@ -656,6 +695,7 @@ function chatDialog() {
 ${hasPlan ? '<div class=row><button class=link id=undo>Отменить последнюю правку</button><button class=link id=hist>История версий</button></div><div id=versions></div>' : ''}
 <form id=send>${k >= 0 && zs.length ? `<label for=zonePick>Зона развития</label><select id=zonePick>${zs.map((z, j) => `<option value="${j}">${j + 1}. ${esc(M.zoneTitle(z))}</option>`).join('')}</select>` : ''}<textarea id=msg rows=4 aria-label="Сообщение" placeholder="Например, ${esc(examples)}"></textarea><div class=chips id=demoChips></div><button class=btn>Отправить</button></form><div id=apply></div>`, restore);
   history();
+  $('#history').onclick = e => { const b = e.target.closest('[data-ui-kind]'); if (b) runUiAction(b.dataset); }; // tester-feedback R6
   if ($('#zonePick')) $('#zonePick').value = String(Math.min(visibleZone(), zs.length - 1));
   $('#msg').oninput = e => { draft = e.target.value; };
   $('#explain').onclick = () => say(false, k >= 0 ? M.METHOD[k] : U.step === 'final' ? 'Чтобы изменить часть плана, нажми «Изменить» рядом с названием блока.' : 'Укажи одну рабочую задачу и опиши, что мешает её выполнить.');
@@ -729,7 +769,7 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
       const r = await api.tutor(U.planId, msg, z ? { hid: z.hid } : null);
       if (r.action_review) { say(false, M.reviewText(r.action_review), M.reviewHTML(r.action_review, z?.hid)); }
       else if (!r.plan || r.plan.version === v0) { // ИИ ничего не изменил (E11)
-        say(false, r.reply || 'План не изменился.');
+        say(false, r.reply || 'План не изменился.', uiActionHTML(r.reply, r.ui_action)); // tester-feedback R6
         if (r.demo_examples) showDemoChips();
       } else {
         setPlan(r.plan); render(); afterEdit(r);
