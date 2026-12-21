@@ -1,5 +1,5 @@
 // Клиент шлюза ipr-core и демо-режим без шлюза (снимки demo/plan_demo.json).
-import { zoneAsk, zoneReply } from './model.js?v=v12.3';
+import { zoneAsk, zoneReply } from './model.js?v=v12.4';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
