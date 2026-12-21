@@ -112,6 +112,24 @@ export const taskSuggestions = (role, tasks = []) => [...new Set([...(roleKey(ro
 /** Тип документа по имени: отчёт 360 или другой */
 export const guessKind = name => (/360|триста[ _-]*шестьдесят/i.test(String(name)) ? '360' : 'other');
 
+// ---------------------------------------------------------------- материалы после сборки (materials-after-build)
+
+/** R1, R2: открыть окно «Пересобрать план?» после «Мои данные». sent: { file, note, profile, deleted } — что ушло на шлюз; status — после reloadPlan */
+export const askRebuild = (sent, status, demo = false) => !demo && status === 'materials_changed' && Boolean(sent && (sent.file || sent.note || sent.profile || sent.deleted));
+/** R3, R7, R8: первая строка окна */
+export const rebuildLead = sent => (sent?.file ? 'Файл сохранён.' : sent ? 'Данные сохранены.' : 'Данные изменились.');
+export const REBUILD_TEXT = 'Чтобы план это учёл, его нужно пересобрать. Пересборка начнётся с уточняющих вопросов, ручные правки в новый план не перенесутся. Текущая версия останется в «Истории версий».';
+/** R8: ответ чата, пока план не учёл изменения */
+export const CHAT_CHANGED = 'Данные изменились, и план их ещё не учёл. Сначала пересобери план, потом правь его.';
+/** R19: ответ чата после уточнения, которое план ещё не учёл */
+export const NOTE_CHANGED = 'Уточнение сохранено в «Мои данные». Чтобы план его учёл, его нужно пересобрать.';
+/** R8, R19, R20: текст и кнопка, открывающая окно «Пересобрать план?» */
+export const rebuildAskHTML = text => `${esc(text)}<br><button type=button class=plus data-act="rebuild-ask">Пересобрать план</button>`;
+/** R13, R17: напомнить о файле на шаге 1 — файлов нет и напоминание ещё не показывалось */
+export const askFile = d => !(d?.files || []).length && !d?.fileAsked;
+/** R11: type_hint по выбранному типу */
+export const typeHint = kind => (kind === '360' ? '360' : 'other');
+
 /** Текст ответа на вопрос i: вариант или свой ввод */
 export function answerText(i, choice, own) {
   const c = choice[i];

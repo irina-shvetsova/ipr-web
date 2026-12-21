@@ -3,8 +3,8 @@ import {
   esc, n2, needsText, NEW_ROLE, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
   zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, workloadText, zonesLead, zonesCounter, summary, liveSteps,
   quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, buildReason, BOOKS_EXHAUSTED, BOOKS_NONE,
-} from './model.js?v=v12.3';
-import { ACCEPT, readMark, unsent } from './files.js?v=v12.3';
+} from './model.js?v=v12.4';
+import { ACCEPT, readMark, unsent } from './files.js?v=v12.4';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
@@ -197,8 +197,11 @@ function workloadHTML(plan) {
   return `<div class="box load${w?.over ? ' over' : ''}">${w ? `<small>Нагрузка</small><p>${esc(workloadText(w))}</p>` : ''}${warns.map(x => `<p class=warn>${esc(x)}</p>`).join('')}</div>`;
 }
 
+/** materials-after-build R6, R7: плашка «Данные изменились» на шагах 3 и 4; кнопка открывает окно с предупреждением */
+export const changedBannerHTML = plan => (plan?.build_status === 'materials_changed' ? '<div class=banner role=status><p>Данные изменились, план их ещё не учёл.</p><button class=plus data-act="rebuild-ask">Пересобрать план</button></div>' : '');
+
 export function bannersHTML(plan) {
-  if (plan.build_status === 'materials_changed') return '<div class=banner role=status><p>Данные изменились. Готовые блоки остались прежними.</p><button class=plus data-act="rebuild">Пересобрать план</button></div>';
+  if (plan.build_status === 'materials_changed') return changedBannerHTML(plan);
   if (plan.build_status === 'partial') {
     const { ready, total } = builtCount(plan);
     return ready ? `<div class=banner role=status><p>План собран частично. Собрано зон: ${esc(ready)} из ${esc(total)}.</p><button class=plus data-act="retry-directions">Дополнить план</button></div>` : '';
@@ -322,7 +325,7 @@ export function finalHTML(U, { manager = false, hint = '' } = {}) {
   const tools = manager
     ? `<div class=tools><span class=cap>План сотрудника · версия ${esc(p.version)}</span><button class=link data-act="download-doc">Скачать Word</button><button class=btn data-act="print">Сохранить PDF</button></div>`
     : `<div class=tools><button class=link data-act="block" data-k="0">← К работе с планом</button>${dataButton()}<button class=btn data-act="print">Сохранить PDF</button></div>`;
-  return `<div class="doc final">${U.hint || ''}${tools}<div class=pages>${body}</div>
+  return `<div class="doc final">${U.hint || ''}${manager ? '' : changedBannerHTML(p)}${tools}<div class=pages>${body}</div>
 ${manager ? '' : dockHTML(hint)}${manager ? '' : `<div class=actions><button data-act="block" data-k="4">← К вопросам для встречи</button><span class=finalActs><button class=link data-act="download-doc">Скачать Word</button><button class=link data-act="send-open">Отправить руководителю</button><button class=btn data-act="print">Сохранить PDF</button></span></div>`}</div>`;
 }
 

@@ -1,9 +1,9 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.3';
-import * as M from './model.js?v=v12.3';
-import * as V from './views.js?v=v12.3';
-import * as F from './files.js?v=v12.3';
-import { loadLib } from './libs.js?v=v12.3';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.4';
+import * as M from './model.js?v=v12.4';
+import * as V from './views.js?v=v12.4';
+import * as F from './files.js?v=v12.4';
+import { loadLib } from './libs.js?v=v12.4';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -17,7 +17,7 @@ const store = {
 };
 const localGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const localSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* хранилище недоступно */ } };
-const emptyDraft = () => ({ name: '', role: '', tasks: [], taskDraft: '', story: '', files: [], notes: [], choice: Array(5).fill(-1), own: Array(5).fill('') });
+const emptyDraft = () => ({ name: '', role: '', tasks: [], taskDraft: '', story: '', files: [], notes: [], choice: Array(5).fill(-1), own: Array(5).fill(''), fileAsked: false });
 
 let api = null;
 const U = {
@@ -312,7 +312,16 @@ function begin() {
     else $('#' + ['role', 'taskDraft', 'story'][missing.indexOf(true)])?.focus();
     return;
   }
-  U.bad = null; U.err = ''; U.step = 'q'; U.qi = 0; render();
+  U.bad = null; U.err = '';
+  if (M.askFile(d)) return fileAskDialog(); // materials-after-build R13
+  toQuestions();
+}
+const toQuestions = () => { U.bad = null; U.err = ''; U.step = 'q'; U.qi = 0; render(); };
+/** materials-after-build R14–R17: напоминание о материалах; любой ответ (кнопки, крестик, Esc) запоминается в черновике */
+function fileAskDialog() {
+  modal('Есть отчёт 360° или прошлый ИПР?', '<p>С ними план будет точнее: ИИ опирается на факты из материалов. Подойдут также описание роли или заметки со встречи.</p><div class=actions><button type=button id=noFile>Продолжить без файла</button><button type=button class=btn id=addFile>Приложить файл</button></div>', () => { U.d.fileAsked = true; saveDraft(); });
+  $('#noFile').onclick = () => { closeModal(false); toQuestions(); };
+  $('#addFile').onclick = () => { closeModal(false); $('#file')?.click(); };
 }
 function addTask() { const t = U.d.taskDraft.trim(); if (t && !U.d.tasks.includes(t)) U.d.tasks.push(t); U.d.taskDraft = ''; saveDraft(); }
 
@@ -442,6 +451,13 @@ async function rebuild() {
   } catch (e) { if (!(await resumeJob(e))) fail(e, { editing: true }); }
 }
 
+/** materials-after-build R3–R5, R7: предложить пересборку; lead — первая строка (M.rebuildLead) */
+function rebuildDialog(lead) {
+  modal('Пересобрать план?', `<p><b>${esc(lead)}</b></p><p>${esc(M.REBUILD_TEXT)}</p><div class=actions><button type=button data-close>Позже</button><button type=button class=btn id=rebuildNow>Пересобрать сейчас</button></div>`);
+  $('#body [data-close]').onclick = () => dlg.close();
+  $('#rebuildNow').onclick = () => { closeModal(); rebuild(); };
+}
+
 // ---------------------------------------------------------------- открытые вопросы (R16, R17)
 
 let clarT, clarSaving = null, clarSent = null; // clarSent: план, для которого уже нажато «Дальше» на последнем вопросе
@@ -536,6 +552,8 @@ function editDialog(hid, field, stepIndex) {
   // draftNote: замечание проверки к черновику ИИ — «Применить» тогда подтверждает правку (tester-feedback R14, R15); showResult: E5
   let manual = false, edited = item.text, minutes = item.minutes, request = '', result = '', tutorText = '', turns = [], v0 = null, busy = false, draftNote = '', showResult = false;
   const restore = async () => { if (v0 == null) return; const v = v0; v0 = null; try { const r = await api.restore(U.planId, v); setPlan(r.plan); render(); } catch (e) { fail(e); } };
+  /** materials-after-build R20: план не учёл новые данные — правка не уходит на шлюз (он ответил бы 409) */
+  const stale = () => { if (U.plan?.build_status !== 'materials_changed') return false; $('.fieldChat .err').innerHTML = M.rebuildAskHTML(M.CHAT_CHANGED); return true; };
   const draw = () => {
     modal(item.label, `<div class=fieldChat>
 <div class=path>${esc(M.BLOCKS[item.k])} · Зона ${item.zi + 1} · ${esc(M.zoneTitle(z))}</div>
@@ -577,6 +595,7 @@ ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button da
           ops.push({ op: 'estimate_step', hypothesis_id: hid, index: stepIndex, minutes: m });
         }
         if (!ops.length) return closeModal();
+        if (stale()) return; // materials-after-build R20
         await restore();
         const r = await applyOps(ops, 'правка вручную');
         if (r?.review) { $('.fieldChat .err').innerHTML = r.review; return; }
@@ -596,6 +615,7 @@ ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button da
     $('#prompt').oninput = e => { request = e.target.value; };
     const send = async q => {
       if (!q.trim() || busy) return;
+      if (stale()) return; // materials-after-build R20
       busy = true; draw();
       const before = U.plan.version;
       try {
@@ -740,7 +760,9 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
       if (x === 'note') {
         await restore();
         if (!U.planId) { U.d.notes.push(t); saveDraft(); render(); pending = null; say(false, 'Уточнение сохранено в «Мои данные».'); proposal(); return; }
-        try { await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, t, 'other'); await reloadPlan(); render(); say(false, 'Уточнение сохранено в «Мои данные».'); }
+        try { await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, t, 'other'); await reloadPlan(); render();
+          if (U.plan?.build_status === 'materials_changed' && !api.demo) say(false, M.NOTE_CHANGED, M.rebuildAskHTML(M.NOTE_CHANGED)); // materials-after-build R19
+          else say(false, 'Уточнение сохранено в «Мои данные».'); }
         catch (e) { fail(e, { editing: true }); }
         pending = null; proposal(); return;
       }
@@ -757,6 +779,9 @@ ${hasPlan ? '<div class=row><button class=link id=undo>Отменить посл
     v = String(v || '').trim();
     if (!v || busy) return;
     say(true, v); $('#msg').value = draft = '';
+    if (U.plan?.build_status === 'materials_changed') { // materials-after-build R8: шлюз ответил бы 409
+      say(false, M.CHAT_CHANGED, M.rebuildAskHTML(M.CHAT_CHANGED)); return;
+    }
     if (!hasPlan) { // до сборки ИИ не меняет план: текст можно сохранить как уточнение
       pending = { v0: null, changed: [], message: v, k, changes: [] };
       say(false, 'Проверь текст перед добавлением в «Мои данные».'); proposal(); return;
@@ -795,6 +820,8 @@ function dataDialog() {
   const extra = [], localFiles = d.files.slice();
   const refused = p ? [] : U.refused; // R9: отказы при выборе; до создания плана — общие с шагом 1
   const chain = p && U.chain?.planId === U.planId ? U.chain : null; // R17: неотправленное из цепочки
+  let deleted = false; // materials-after-build R2: «Убрать» уходит на шлюз сразу
+  const askAfter = sent => { if (M.askRebuild(sent, U.plan?.build_status, api.demo)) rebuildDialog(M.rebuildLead(sent)); };
   modal('Мои данные', `<p>Исправь данные или добавь новые. После сохранения ты вернёшься к этому же шагу.</p>
 <form id=editData><p class=hint>Обязательные поля отмечены <b class=req>*</b></p><label for=who>Имя</label><input id=who value="${esc(d.name)}"><label for=job>Роль<b class=req aria-hidden=true>*</b></label><input id=job value="${esc(d.role)}">
 <label for=quarter>Задачи квартала<b class=req aria-hidden=true>*</b> · по одной на строку</label>${canAnswers ? '' : '<p class=hint>Задачи можно изменить после сборки плана.</p>'}<textarea id=quarter rows=3 ${canAnswers ? '' : 'disabled'}>${esc(d.tasks.join('\n'))}</textarea><label for=tasks>Какую рабочую ситуацию сейчас важнее всего изменить?<b class=req aria-hidden=true>*</b></label><textarea id=tasks rows=4>${esc(d.story)}</textarea>
@@ -802,13 +829,15 @@ function dataDialog() {
 <h3>Дополнительные сведения</h3><div id=pendNotes></div><div id=noteList></div><button type=button class=link id=more>+ Добавить уточнение</button>
 ${d.choice.some(x => x >= 0) ? `<h3>Ответы на вопросы</h3>${canAnswers ? '' : '<p class=hint>Ответы на пять вопросов можно изменить после сборки плана.</p>'}<fieldset ${canAnswers ? '' : 'disabled'}>${V.answerFieldsHTML(d)}</fieldset>` : ''}
 ${qs.length ? `<h3>Ответы на уточняющие вопросы</h3>${canClar ? '' : '<p class=hint>Ответы уже учтены в плане.</p>'}<fieldset ${canClar ? '' : 'disabled'}>${qs.map(q => `<label for="x_${esc(q.id)}">${esc(q.text)}</label><textarea rows=3 id="x_${esc(q.id)}">${esc(U.clar[q.id] || p.clarifications.answers?.[q.id] || '')}</textarea>`).join('')}</fieldset>` : ''}
-${p ? '<p class=hint>Готовые блоки останутся без изменений. Для правки отдельного пункта нажми «Изменить» рядом с ним.</p>' : ''}
-<div class=err role=alert></div><div class=actions><button type=button data-close>Отмена</button><button class=btn>Сохранить изменения</button></div></form>`);
+${p ? '<p class=hint>Новые файлы и данные учтутся после пересборки плана. Для правки отдельного пункта нажми «Изменить» рядом с ним.</p>' : ''}
+<div class=err role=alert></div><div class=actions><button type=button data-close>Отмена</button><button class=btn>Сохранить изменения</button></div></form>`, () => { if (deleted) askAfter({ deleted }); });
   $('#body [data-close]').onclick = () => dlg.close();
   const list = () => {
     const up = (p ? U.uploaded.filter(m => m.id !== 'm0') : []).map(m => `<div class=row><span>${esc(m.file_name)}${m.readable === false ? `<small class=reason>${esc(m.reason || 'Файл не читается')}</small>` : ''}</span><button type=button class=link data-del="${esc(m.id)}">Убрать</button></div>`);
     const mark = f => { const t = F.readMark(f); return t ? ` <small${f.lost ? ' class=lost' : ''}>${esc(t)}</small>` : ''; };
-    const loc = (p ? extra : localFiles).map((f, i) => `<div class=row><span>${esc(f.name)}${p && !f.reading ? ' <small>будет загружен</small>' : ''}${mark(f)}</span><button type=button class=link data-loc="${i}">Убрать</button></div>`);
+    // materials-after-build R10: тип у каждого прочитанного нового файла
+    const kindPick = (f, i) => f.text != null && !f.reading ? `<div class=filetype><label for="lk${i}">Тип документа</label><select id="lk${i}" data-lkind="${i}"><option value=360 ${f.kind === '360' ? 'selected' : ''}>Отчёт 360°</option><option value=other ${f.kind !== '360' ? 'selected' : ''}>Другой документ</option></select></div>` : '';
+    const loc = (p ? extra : localFiles).map((f, i) => `<div class=row><span>${esc(f.name)}${p && !f.reading ? ' <small>будет загружен</small>' : ''}${mark(f)}${kindPick(f, i)}</span><button type=button class=link data-loc="${i}">Убрать</button></div>`);
     const pend = (chain ? chain.items : []).map((it, i) => ({ it, i })).filter(x => x.it.state !== 'sent');
     const pendRow = ({ it, i }) => `<div class=row><span>${esc(it.kind === 'note' ? it.text : it.name)} <small class=lost>${it.state === 'lost' ? 'добавь файл заново' : 'ещё не отправлен'}</small></span><button type=button class=link data-pend="${i}">Убрать</button></div>`;
     const bad = refused.map((f, i) => `<div class=row><span>${esc(f.name)}<small class=reason>${esc(f.reason)}</small></span><button type=button class=link data-bad="${i}">Убрать</button></div>`);
@@ -817,10 +846,11 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
     $$('[data-bad]').forEach(b => { b.onclick = () => { refused.splice(+b.dataset.bad, 1); list(); }; });
     $$('[data-pend]').forEach(b => { b.onclick = () => { chain.items.splice(+b.dataset.pend, 1); savePending(chain); list(); }; });
     $$('[data-loc]').forEach(b => { b.onclick = () => { (p ? extra : localFiles).splice(+b.dataset.loc, 1); list(); }; });
+    $$('[data-lkind]').forEach(s => { s.onchange = () => { (p ? extra : localFiles)[+s.dataset.lkind].kind = s.value; }; }); // R10, R12
     $$('[data-del]').forEach(b => {
       b.onclick = async () => {
         if (!confirm('Убрать файл? План нужно будет пересобрать.')) return;
-        try { await api.deleteMaterial(U.planId, b.dataset.del); await reloadPlan(); list(); syncStep(); }
+        try { await api.deleteMaterial(U.planId, b.dataset.del); deleted = true; await reloadPlan(); list(); syncStep(); }
         catch (e) { $('#editData .err').textContent = e.message; }
       };
     });
@@ -876,7 +906,8 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
         if (tasksChanged) { const r = await api.replaceTasks(U.planId, U.plan.version, tasks); jobId = r.job_id || null; }
       }
       if (Object.keys(patch).length) await api.saveProfile(U.planId, patch);
-      for (const f of extra) if (f.text != null) await api.upload(U.planId, f.name, f.text, undefined);
+      const sent = { file: false, note: notes.length > 0, profile: Object.keys(patch).length > 0, deleted }; // materials-after-build R1
+      for (const f of extra) if (f.text != null) { await api.upload(U.planId, f.name, f.text, M.typeHint(f.kind)); sent.file = true; } // R11
       for (const t of notes) await api.upload(U.planId, `Уточнение ${new Date().toLocaleDateString('ru-RU')}.txt`, t, 'other');
       if (canClar && qs.length) {
         const ans = { ...U.clar }; qs.forEach(q => { const el = $('#x_' + q.id); if (el) ans[q.id] = el.value; });
@@ -889,6 +920,7 @@ ${p ? '<p class=hint>Готовые блоки останутся без изм�
       if (jobId) { U.phase = 'finalize'; poll(jobId); return; }
       if (dirJob) bgPoll(dirJob);
       if (['work', 'final', 'clarify'].includes(U.step)) syncStep();
+      askAfter(sent); // R1, E4: окно поверх шага, на который перевёл syncStep
     } catch (x) {
       btn.disabled = false; btn.textContent = 'Сохранить изменения';
       if (x.status === 401) return toLogin();
@@ -1073,6 +1105,7 @@ const ACT = {
   'open-built': () => { U.built = null; goForPlan(); },
   'check-answers': () => { if (U.plan?.clarifications?.questions?.length) { U.step = 'clarify'; clarDraft(); U.ci = 0; render(); } else dataDialog(); },
   rebuild: () => rebuild(),
+  'rebuild-ask': () => rebuildDialog(M.rebuildLead(null)), // materials-after-build R7, R8
   'clar-back': () => { if (U.ci > 0) { U.ci--; render(); } },
   'clar-skip': () => clarAdvance(true),
   'clar-next': () => clarAdvance(false),
