@@ -260,7 +260,7 @@ export function blockItems(plan, zone, k) {
   } else if (k === 3) {
     items = [L('Вопросы для саморефлексии', 'reflection', d), F('У кого спросить обратную связь', 'feedback_plan', d), F('Когда сверяться', 'review_plan', d)];
   } else if (k === 4) {
-    items = [F('Что нужно от руководителя', 'manager_need', d)];
+    items = [F(supportTitle(d), 'manager_need', d)];
   }
   return items.filter(it => hasText(it.value));
 }
@@ -294,10 +294,29 @@ export function evidence(plan, zone) {
   return hasText(out.statement) || supports.length || links.length || hasText(out.alternative) ? out : null;
 }
 
-/** Общие пункты блока «К встрече»: вопросы шлюза и наблюдения, которые стоит проверить */
+// ---------------------------------------------------------------- у кого просить поддержку (support-role)
+
+/** R1: ключ, подпись, родительный падеж */
+export const SUPPORT_ROLES = [
+  ['manager', 'Руководитель', 'руководителя'],
+  ['project_lead', 'Руководитель проекта', 'руководителя проекта'],
+  ['account', 'Аккаунт-менеджер проекта', 'аккаунт-менеджера проекта'],
+  ['mentor', 'Наставник', 'наставника'],
+];
+const roleRow = d => SUPPORT_ROLES.find(r => r[0] === d?.support_role) || SUPPORT_ROLES[0];
+/** E1, E2: без поля или с неизвестным значением — руководитель */
+export const supportRole = d => roleRow(d)[0];
+/** R8: заголовок раздела зоны и подпись поля manager_need */
+export const supportTitle = d => `Что нужно от ${roleRow(d)[2]}`;
+/** R6, E3, E5: просьбы выбранных зон не к руководителю, в порядке зон */
+export const otherSupport = plan => zones(plan).filter(z => !z.missing && supportRole(z.direction) !== 'manager' && hasText(z.direction.manager_need))
+  .map(z => ({ role: roleRow(z.direction)[1], text: z.direction.manager_need, why: `Нужно для направления «${zoneTitle(z)}».` }));
+
+/** Общие пункты блока «К встрече»: вопросы шлюза, просьбы к другим ролям и наблюдения, которые стоит проверить */
 export function meetingExtras(plan) {
   return {
     questions: (plan?.meeting_questions || []).filter(q => hasText(q.text)).map(q => ({ text: q.text, why: q.why || '' })),
+    others: otherSupport(plan),
     guesses: (plan?.guesses || []).filter(g => hasText(g.text)).map(g => ({ text: g.text, missing: g.missing || '' })),
   };
 }

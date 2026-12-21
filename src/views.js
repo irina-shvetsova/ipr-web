@@ -3,8 +3,9 @@ import {
   esc, n2, needsText, NEW_ROLE, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
   zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, workloadText, zonesLead, zonesCounter, summary, liveSteps,
   quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, buildReason, BOOKS_EXHAUSTED, BOOKS_NONE,
-} from './model.js?v=v12.4';
-import { ACCEPT, readMark, unsent } from './files.js?v=v12.4';
+  supportTitle,
+} from './model.js?v=v12.5';
+import { ACCEPT, readMark, unsent } from './files.js?v=v12.5';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
@@ -187,6 +188,8 @@ export function zoneRowsHTML(U, plan, k, { edit = true } = {}) {
 function meetingHTML(plan) {
   const m = meetingExtras(plan);
   return (m.questions.length ? `<div class="row zoneHead"><h3>Общие вопросы</h3></div>${m.questions.map(q => `<div class=section><p>${esc(q.text)}</p>${q.why ? `<small>${esc(q.why)}</small>` : ''}</div>`).join('')}` : '')
+    // support-role R6: просьбы к другим ролям — между «Общими вопросами» и «Стоит проверить»
+    + (m.others.length ? `<div class="row zoneHead"><h3>Обсудить с другими</h3></div>${m.others.map(o => `<div class=section><p><b>${esc(o.role)}:</b> ${esc(o.text)}</p><small>${esc(o.why)}</small></div>`).join('')}` : '')
     + (m.guesses.length ? `<div class="row zoneHead"><h3>Стоит проверить</h3></div>${m.guesses.map(g => `<div class=section><p>${esc(g.text)}</p>${g.missing ? `<small>Что подтвердит: ${esc(g.missing)}</small>` : ''}</div>`).join('')}` : '');
 }
 
@@ -231,6 +234,8 @@ export const ABOUT = [
 ];
 /** Разделы страницы зоны: блок k → подзаголовок (R14) */
 const ZONE_SECTIONS = ['Почему эта зона и что изменится', 'Практика', 'Обучение', 'Саморефлексия', 'Что нужно от руководителя'];
+/** support-role R8: пятый раздел зоны называется по роли */
+const sectionTitle = (title, k, d) => (k === 4 ? supportTitle(d) : title);
 const ZONE_HEAD_FIELDS = ['title', 'skill_label'];
 const BAD_ZONE = 'Зона не достроена.';
 const minutes = m => (Number.isFinite(m) && m > 0 ? `~${esc(m)} мин` : '');
@@ -298,7 +303,7 @@ function zonePageHTML(plan, z, i, edit) {
     const tl = k === 1 ? timelineHTML(plan, z) : null;
     const body = fieldsHTML(plan, z, k, { edit: false, skip: k === 0 ? ZONE_HEAD_FIELDS : [], steps: tl, basisOpen: false });
     if (!body.trim()) return '';
-    return `<div class="row docSec"><h3>${title}</h3>${edit ? `<button class="link editChat" aria-label="Изменить" title="Изменить раздел" data-act="block" data-k="${k}" data-hid="${esc(z.hid)}">${ICON.pen}</button>` : ''}</div>${body}`;
+    return `<div class="row docSec"><h3>${esc(sectionTitle(title, k, d))}</h3>${edit ? `<button class="link editChat" aria-label="Изменить" title="Изменить раздел" data-act="block" data-k="${k}" data-hid="${esc(z.hid)}">${ICON.pen}</button>` : ''}</div>${body}`;
   }).join('');
   return `${head}<h2>${esc(zoneTitle(z))}</h2>${d.skill_label ? `<p class=skill>${esc(d.skill_label)}</p>` : ''}${sections}`;
 }
@@ -346,7 +351,7 @@ export function wordHTML(plan) {
     const d = z.direction;
     return `<p class=cap>Зона ${n2(i)}</p><h2>${esc(zoneTitle(z))}</h2>${d.skill_label ? `<p>${esc(d.skill_label)}</p>` : ''}${ZONE_SECTIONS.map((title, k) => {
       const body = flat(fieldsHTML(plan, z, k, { edit: false, skip: k === 0 ? ZONE_HEAD_FIELDS : [], basisOpen: true }));
-      return body.trim() ? `<h3>${title}</h3>${body}` : '';
+      return body.trim() ? `<h3>${esc(sectionTitle(title, k, d))}</h3>${body}` : '';
     }).join('')}`;
   });
   const meeting = `<h2>К встрече с руководителем</h2>${meetingHTML(plan) || '<p>Общих вопросов к встрече нет.</p>'}`;
