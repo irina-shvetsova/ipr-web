@@ -1,9 +1,9 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.4';
-import * as M from './model.js?v=v12.4';
-import * as V from './views.js?v=v12.4';
-import * as F from './files.js?v=v12.4';
-import { loadLib } from './libs.js?v=v12.4';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.5';
+import * as M from './model.js?v=v12.5';
+import * as V from './views.js?v=v12.5';
+import * as F from './files.js?v=v12.5';
+import { loadLib } from './libs.js?v=v12.5';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -552,6 +552,8 @@ function editDialog(hid, field, stepIndex) {
   // draftNote: замечание проверки к черновику ИИ — «Применить» тогда подтверждает правку (tester-feedback R14, R15); showResult: E5
   let manual = false, edited = item.text, minutes = item.minutes, request = '', result = '', tutorText = '', turns = [], v0 = null, busy = false, draftNote = '', showResult = false;
   const restore = async () => { if (v0 == null) return; const v = v0; v0 = null; try { const r = await api.restore(U.planId, v); setPlan(r.plan); render(); } catch (e) { fail(e); } };
+  let role = M.supportRole(item.d); // support-role R9: «У кого» в ручной правке manager_need
+  const rolePick = () => field === 'manager_need' && stepIndex == null ? `<label for=supportRole>У кого</label><select id=supportRole>${M.SUPPORT_ROLES.map(([key, label]) => `<option value="${key}" ${key === role ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>` : '';
   /** materials-after-build R20: план не учёл новые данные — правка не уходит на шлюз (он ответил бы 409) */
   const stale = () => { if (U.plan?.build_status !== 'materials_changed') return false; $('.fieldChat .err').innerHTML = M.rebuildAskHTML(M.CHAT_CHANGED); return true; };
   const draw = () => {
@@ -559,7 +561,7 @@ function editDialog(hid, field, stepIndex) {
 <div class=path>${esc(M.BLOCKS[item.k])} · Зона ${item.zi + 1} · ${esc(M.zoneTitle(z))}</div>
 <div class=modes><button id=askMode aria-pressed="${!manual}">${V.ICON.edit}Чат с ИИ</button><button id=handMode aria-pressed="${manual}">Изменить вручную</button></div>
 <div class=original><small>Сейчас в плане</small><p>${esc(item.text)}</p></div>
-${manual ? `<form id=handForm><label for=hand>Твоя формулировка${item.base.op === 'set_list' ? ' · по одной на строку' : ''}</label><textarea id=hand rows=6 required>${esc(edited)}</textarea>${stepIndex != null ? `<label for=mins>Время, минут</label><input id=mins type=number min=1 max=240 value="${esc(minutes)}">` : ''}<div class=row><button type=button data-close>Отмена</button><button class=btn>Сохранить</button></div></form>`
+${manual ? `<form id=handForm><label for=hand>Твоя формулировка${item.base.op === 'set_list' ? ' · по одной на строку' : ''}</label><textarea id=hand rows=6 required>${esc(edited)}</textarea>${rolePick()}${stepIndex != null ? `<label for=mins>Время, минут</label><input id=mins type=number min=1 max=240 value="${esc(minutes)}">` : ''}<div class=row><button type=button data-close>Отмена</button><button class=btn>Сохранить</button></div></form>`
     : `<div aria-live=polite>${turns.map(([q, a, html], j) => `<div class=talk><small>Ты</small><p>${esc(q)}</p>${a ? `<small>ИИ</small><p>${html || esc(a)}</p>` : ''}</div>`).join('')}</div>
 ${showResult ? `<div class=result><label for=suggestion>Предложение ИИ</label><textarea id=suggestion rows=5>${esc(result)}</textarea><div class=row><button id=change>Доработать</button><button class=btn id=applyField>Применить</button></div></div>` : ''}
 <form id=fieldForm><label for=prompt>${turns.length ? 'Что ещё изменить?' : 'Что хочешь изменить?'}</label>
@@ -584,6 +586,7 @@ ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button da
     if (manual) {
       $('#hand').oninput = e => { edited = e.target.value; };
       if ($('#mins')) $('#mins').oninput = e => { minutes = e.target.value; };
+      if ($('#supportRole')) $('#supportRole').onchange = e => { role = e.target.value; };
       $('#handForm').onsubmit = async e => {
         e.preventDefault();
         if (!edited.trim()) { $('.fieldChat .err').textContent = 'Введи текст для сохранения.'; return; }
@@ -594,6 +597,7 @@ ${chips.length ? `<div class=chips>${chips.map((p, j) => `<button type=button da
           if (!Number.isInteger(m) || m < 1 || m > 240) { $('.fieldChat .err').textContent = 'Время шага: от 1 до 240 минут.'; return; }
           ops.push({ op: 'estimate_step', hypothesis_id: hid, index: stepIndex, minutes: m });
         }
+        if (role !== M.supportRole(item.d)) ops.push({ op: 'set_support_role', hypothesis_id: hid, role }); // support-role R10
         if (!ops.length) return closeModal();
         if (stale()) return; // materials-after-build R20
         await restore();

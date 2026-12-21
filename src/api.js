@@ -1,5 +1,5 @@
 // Клиент шлюза ipr-core и демо-режим без шлюза (снимки demo/plan_demo.json).
-import { zoneAsk, zoneReply } from './model.js?v=v12.4';
+import { zoneAsk, zoneReply } from './model.js?v=v12.5';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
@@ -170,6 +170,14 @@ export class DemoApi {
       else if (op.op === 'add_step' && d) { d.steps.push({ when: op.when || 'Срок обсудить', text: op.text, estimated_minutes: 15 }); applied++; }
       else if (op.op === 'remove_step' && d?.steps[op.index]) { d.steps[op.index].removed = true; applied++; }
       else if (['read_book', 'reject_book', 'restore_books'].includes(op.op) && this.bookOp(s, op)) applied++;
+      else if (op.op === 'set_support_role' && d && ['manager', 'project_lead', 'account', 'mentor'].includes(op.role)) { // support-role R13
+        const was = d.support_role || 'manager';
+        d.support_role = op.role; applied++;
+        const need = d.manager_need, qs = s.meeting_questions || (s.meeting_questions = []);
+        if (!need || (was === 'manager') === (op.role === 'manager')) continue;
+        if (op.role === 'manager') qs.push({ text: need, why: `Нужно для направления «${d.title.charAt(0).toLowerCase()}${d.title.slice(1)}».` });
+        else s.meeting_questions = qs.filter(q => q.text !== need);
+      }
     }
     if (!applied) { const e = new Error('В демо зоны и состав плана не меняются. На рабочем сервисе эта правка пересоберёт план.'); e.status = 400; throw e; }
     return this.commit(s, label || 'правка');
