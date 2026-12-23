@@ -1,11 +1,11 @@
 // HTML экранов и окон по макету v10. Весь текст из плана и ввода проходит через esc (R4).
 import {
-  esc, n2, needsText, NEW_ROLE, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, OWN, hasOwn, ROLES, taskSuggestions, answerText,
-  zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, workloadText, zonesLead, zonesCounter, summary, liveSteps,
+  esc, n2, STAGES, BLOCKS, BLOCK_LEADS, NEXT_LABELS, METHOD, QUESTIONS, hasOwn, ROLES, taskSuggestions, answerText, answerMax, answerCounter, ANSWER_MAX,
+  showPriority, zones, zoneTitle, blockItems, evidence, meetingExtras, workloadLine, workloadText, loadBarNote, overZonesText, zonesLead, zonesCounter, summary, liveSteps,
   quarterPeriod, versionDate, docSources, timeline, firstSentence, elapsedText, SLOW_BUILD_MS, builtCount, buildReason, BOOKS_EXHAUSTED, BOOKS_NONE,
   supportTitle,
-} from './model.js?v=v12.5';
-import { ACCEPT, readMark, unsent } from './files.js?v=v12.5';
+} from './model.js?v=v12.6';
+import { ACCEPT, readMark, unsent } from './files.js?v=v12.6';
 
 export const ICON = {
   edit: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2H18V14H8L3 18V14H2Z M5 6H15 M5 10H12"/></svg>',
@@ -68,16 +68,14 @@ export function dataHTML(U) {
   const files = d.files.map((f, i) => { const m = readMark(f); return `<div class=row style="overflow-wrap:anywhere"><span>${esc(f.name)}${m ? ` <small${f.lost ? ' class=lost' : ''}>${esc(m)}</small>` : ''}</span><button class=link data-act="file-remove" data-i="${i}">Убрать</button></div>`; }).join('')
     + (U.refused || []).map((f, i) => `<div class=row style="overflow-wrap:anywhere"><span>${esc(f.name)}<small class=reason>${esc(f.reason)}</small></span><button class=link data-act="refused-remove" data-i="${i}">Убрать</button></div>`).join('');
   const kind = d.files.length === 1 ? `<div class=filetype><label for=kind>Тип документа</label><select id=kind data-bind="kind"><option value=360 ${d.files[0].kind === '360' ? 'selected' : ''}>Отчёт 360°</option><option value=other ${d.files[0].kind !== '360' ? 'selected' : ''}>Другой документ</option></select></div>` : '';
-  const valid = [d.role.trim(), d.tasks.length || d.taskDraft.trim(), d.story.trim()];
+  const valid = [d.role.trim(), d.tasks.length || d.taskDraft.trim()];
   return `<div class="split setup">
 <aside><div class=guide><div class=welcome><div class=cap>Индивидуальный план развития</div><h1>План развития <br><em>на квартал</em></h1><p>Дальше — пять вопросов о твоих целях и возможностях. Затем ты сможешь настроить план под себя.</p></div>
 <div class=materials><h2>Материалы</h2><p>Подойдут отчёт 360°, прошлый ИПР, описание роли или заметки со встречи.</p><input id=file type=file multiple hidden style="display:none" accept="${ACCEPT}"><button class=drop data-act="pick-files">${ICON.upload}Выбрать файлы<small>или перетащить их сюда</small></button>${files}${kind}</div><button class=reportIssue data-act="feedback"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 2H18V14H8L3 18V14H2Z M10 5V9M10 11V12"/></svg>Сообщить о проблеме</button></div></aside>
-<article>${U.hint}<div class=formTitle><h1>Мои данные</h1><small id=count aria-live=polite style="--pct:${valid.filter(Boolean).length * 100 / 3}%">Заполнено ${valid.filter(Boolean).length} из 3</small></div><p class=lead>Ответь на три вопроса, даже если прикладываешь отчёт 360°. Обязательные поля отмечены <b class=req>*</b></p>
+<article>${U.hint}<div class=formTitle><h1>Мои данные</h1><small id=count aria-live=polite style="--pct:${valid.filter(Boolean).length * 100 / 2}%">Заполнено ${valid.filter(Boolean).length} из 2</small></div><p class=lead>Ответь на два вопроса, даже если прикладываешь отчёт 360°. Обязательные поля отмечены <b class=req>*</b></p>
 <div class=group><div class=pair><div><label id=roleTitle for=role class="${U.bad?.[0] ? 'bad' : ''}"><span>01</span> Твоя роль<b class=req aria-hidden=true>*</b></label><div class=roleInput><input id=role autocomplete=off aria-controls=roles aria-expanded=false required placeholder="Выбери или впиши свою роль" value="${esc(d.role)}" data-bind="role" data-act="role-open"><button class=roleArrow aria-label="Показать роли" data-act="role-toggle"><svg width=16 height=16 viewBox="0 0 16 16" fill=none stroke=currentColor stroke-width="1.4" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></button><div id=roles class=pick hidden>${ROLES.map(r => `<button aria-pressed="${d.role === r}" data-act="role" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div></div><div><label for=person>Имя</label><input id=person placeholder="Как тебя зовут?" value="${esc(d.name)}" data-bind="name"></div></div></div>
 <div class=group><div class="fieldtitle ${U.bad?.[1] ? 'bad' : ''}" id=taskTitle><span>02</span> Какие задачи у тебя в этом квартале?<b class=req aria-hidden=true>*</b></div><small id=tip>${d.role.trim() ? 'Выбери задачи по своей роли или добавь свои.' : 'Можно выбрать несколько задач. Подсказки зависят от роли.'}</small><div id=choices class=pick>${list.map(t => `<button aria-pressed="${d.tasks.includes(t)}" data-act="task" data-v="${esc(t)}">${esc(t)}</button>`).join('')}<button class=moreTask data-act="task-open">Добавить свою задачу</button></div>
 <div class=custom ${d.taskDraft ? '' : 'hidden'}><input aria-label="Своя задача" id=taskDraft placeholder="Своя задача, например переход на новую систему" value="${esc(d.taskDraft)}" data-bind="taskDraft"><button data-act="task-add">Добавить</button><button aria-label="Отменить ввод задачи" data-act="task-close">×</button></div></div>
-<div class=group><label id=storyTitle for=story class="${U.bad?.[2] ? 'bad' : ''}"><span>03</span> Какую рабочую ситуацию сейчас важнее всего изменить?<b class=req aria-hidden=true>*</b></label><small>Опиши, что происходит и почему тебе важно это изменить.</small>
-<textarea required id=story rows=2 placeholder="Например, мы несколько раз возвращаемся к уже согласованным требованиям." data-bind="story">${esc(d.story)}</textarea></div>
 ${d.notes.length ? `<div class=box><small>Дополнительные данные</small>${d.notes.map((x, i) => `<div class=row><p>${esc(x)}</p><button class=link data-act="note-remove" data-i="${i}">Убрать</button></div>`).join('')}</div>` : ''}
 <div class=err role=alert>${esc(U.err || '')}</div><div class=actions>${dockHTML('Есть что добавить?')}<button class=btn data-act="begin">К пяти вопросам →</button></div></article></div>`;
 }
@@ -87,11 +85,19 @@ ${d.notes.length ? `<div class=box><small>Дополнительные данн�
 const track = (i, total) => `<div class=track>${Array.from({ length: total }, (_, j) => `<i class="${j <= i ? 'on' : ''}"></i>`).join('')}</div>`;
 const intro = (i, total, data = true) => `<div class=tools><span class=cap>Вопрос ${i + 1} из ${total}</span>${data ? dataButton() : ''}</div>${track(i, total)}`;
 
+/** questions-and-workload R1, R2, R6: поле ответа на вопрос i (1–4) с лимитом и счётчиком */
+export function answerFieldHTML(i, text, { id = 'own', label = 'Твой ответ', bind = true } = {}) {
+  const c = answerCounter(i, text);
+  return `<label for=${id}>${esc(label)}</label><textarea id=${id} rows=${i === 1 ? 5 : 3} maxlength="${answerMax(i, text)}" placeholder="Напиши своими словами"${bind ? ` data-bind="own" data-i="${i}"` : ''} data-q="${i}">${esc(text)}</textarea><small class=count id=${id}Count aria-live=polite>${esc(c)}</small>`;
+}
+
 export function questionHTML(U, i) {
   const q = QUESTIONS[i], d = U.d;
-  const opts = [...q.slice(2), ...(hasOwn(i) ? ['Свой вариант'] : [])];
   const last = i === 4 ? (d.files.some(f => f.kind === '360') ? 'Подготовить вопросы по 360°' : 'К зонам развития') : 'Далее';
-  return `<div class=question>${U.hint}${intro(i, 5)}<h1 tabindex=-1>${esc(q[0])}</h1><p style="overflow-wrap:anywhere">${esc(q[1])}</p>${opts.map((v, j) => `<button class="opt ${d.choice[i] === j ? 'on' : ''}" aria-pressed="${d.choice[i] === j}" data-act="choose" data-i="${i}" data-j="${j}"><span class=num>${n2(j)}</span>${esc(v)}<span>${d.choice[i] === j ? '✓' : ''}</span></button>`).join('')}${needsText(i, d.choice[i]) ? (i === 0 && d.choice[i] === NEW_ROLE ? `<label for=own>Какая это роль и что в ней будет по-другому?</label><textarea id=own maxlength=500 placeholder="Например: руководитель группы аналитики, буду распределять задачи и отвечать за сроки команды" data-bind="own" data-i="${i}">${esc(d.own[i])}</textarea>` : `<textarea id=own aria-label="Свой ответ" placeholder="Напиши свой ответ" data-bind="own" data-i="${i}">${esc(d.own[i])}</textarea>`) : ''}${actions(i ? 'Назад' : 'Назад', last, 'next')}</div>`;
+  const body = hasOwn(i)
+    ? `<small class=hintsCap>Можно начать с подсказки и дописать своими словами</small><div class=hints>${q.slice(2).map((v, j) => `<button class=chip data-act="hint" data-i="${i}" data-j="${j}">${esc(v)}</button>`).join('')}</div>${answerFieldHTML(i, d.own[i] || '')}`
+    : q.slice(2).map((v, j) => `<button class="opt ${d.choice[i] === j ? 'on' : ''}" aria-pressed="${d.choice[i] === j}" data-act="choose" data-i="${i}" data-j="${j}"><span class=num>${n2(j)}</span>${esc(v)}<span>${d.choice[i] === j ? '✓' : ''}</span></button>`).join('');
+  return `<div class=question>${U.hint}${intro(i, 5)}<h1 tabindex=-1>${esc(q[0])}</h1><p style="overflow-wrap:anywhere">${esc(q[1])}</p>${body}${actions('Назад', last, 'next')}</div>`;
 }
 
 /** Ход сборки (R15), а также ошибки цепочки создания плана (R14) */
@@ -197,7 +203,7 @@ function workloadHTML(plan) {
   const w = workloadLine(plan);
   const warns = plan.methodology_warnings || [];
   if (!w && !warns.length) return '';
-  return `<div class="box load${w?.over ? ' over' : ''}">${w ? `<small>Нагрузка</small><p>${esc(workloadText(w))}</p>` : ''}${warns.map(x => `<p class=warn>${esc(x)}</p>`).join('')}</div>`;
+  return `<div class="box load ${w?.complete ? w.level : ''}">${w?.complete ? `<small>Нагрузка</small><p>${esc(workloadText(w))}</p>` : ''}${warns.map(x => `<p class=warn>${esc(x)}</p>`).join('')}</div>`;
 }
 
 /** materials-after-build R6, R7: плашка «Данные изменились» на шагах 3 и 4; кнопка открывает окно с предупреждением */
@@ -216,7 +222,7 @@ export function workHTML(U, k, hint) {
   const p = U.plan, zs = zones(p);
   const counter = zonesCounter(p, zs.length); // tester-feedback R23, E9
   const top = k === 0
-    ? `<div class=row><span>${esc(counter.text)}</span>${zs.length < 3 && !U.zoneBusy?.size ? '<button class=plus data-act="zone-add">+ Добавить зону</button>' : ''}</div>${counter.warn ? `<p class=warn role=status>${esc(counter.warn)}</p>` : ''}<div class=box>${p.answers?.priority ? `<small>Твоя рабочая задача</small><p>${esc(p.answers.priority)}</p>` : ''}<small>Рабочая ситуация</small><p>${esc(p.development_request || '—')}</p></div>`
+    ? `<div class=row><span>${esc(counter.text)}</span>${zs.length < 3 && !U.zoneBusy?.size ? '<button class=plus data-act="zone-add">+ Добавить зону</button>' : ''}</div>${counter.warn ? `<p class=warn role=status>${esc(counter.warn)}</p>` : ''}${overZonesText(workloadLine(p)) ? `<p class="warn over" role=status>${esc(overZonesText(workloadLine(p)))}</p>` : ''}<div class=box>${showPriority(p) ? `<small>Твоя рабочая задача</small><p>${esc(p.answers.priority)}</p>` : ''}<small>Рабочая ситуация</small><p>${esc(p.development_request || '—')}</p></div>`
     : `<button class=link data-act="block" data-k="0">← К зонам развития</button>${k === 1 ? workloadHTML(p) : ''}`;
   return `<div class="split work"><aside><div class=rail><div class=cap>Шаг 03 / 04</div><h2>Работа с планом</h2>${BLOCKS.map((v, i) => `<button class="block ${k === i ? 'selected' : ''}" data-act="block" data-k="${i}"><em>${n2(i)}</em>${v}</button>`).join('')}<p style="margin-top:auto;padding-top:28px;font-size:14px">Можно вернуться к любому блоку. Все изменения сохраняются на сервере.</p></div></aside><article>${U.hint}${bannersHTML(p)}<div class=tools><span class=cap>Блок ${k + 1} из 5</span>${dataButton()}</div><h1 tabindex=-1>${BLOCKS[k]}</h1><p>${esc(k === 0 ? zonesLead(p) : BLOCK_LEADS[k])}</p>
 ${top}
@@ -280,9 +286,9 @@ function loadBarHTML(plan) {
   if (!w) return '';
   const segs = zones(plan).map((z, i) => ({ i, m: z.direction?.weekly_minutes, t: zoneTitle(z) })).filter(s => Number.isFinite(s.m) && s.m > 0);
   const sum = segs.reduce((a, s) => a + s.m, 0);
-  const scale = Math.max(sum, w.budget) || 1;
+  const scale = Math.max(sum, w.full) || 1; // R16: отметка бюджета на B
   const pct = x => `${Math.round(x / scale * 1000) / 10}%`;
-  return `<div class="loadBar${w.over ? ' over' : ''}"><small>Нагрузка в неделю</small><div class=bar>${segs.map(s => `<i class=t${s.i % 3 + 1} style="width:${pct(s.m)}" title="${esc(s.t)}: ${esc(s.m)} мин"></i>`).join('')}<b class=budget style="left:${pct(w.budget)}" aria-hidden=true></b></div><p class=loadCap>План: до ${esc(w.peak)} мин в неделю · твоё время ${esc(w.budget)} мин в неделю</p>${w.over ? '<p class=loadCap>План не помещается в твоё время: сократи действия или выбери больше времени</p>' : ''}</div>`;
+  return `<div class="loadBar ${w.level}"><small>Нагрузка в неделю</small><div class=bar>${segs.map(s => `<i class=t${s.i % 3 + 1} style="width:${pct(s.m)}" title="${esc(s.t)}: ${esc(s.m)} мин"></i>`).join('')}<b class=budget style="left:${pct(w.full)}" aria-hidden=true></b></div><p class=loadCap>План: до ${esc(w.peak)} мин в неделю · твоё время ${esc(w.full)} мин в неделю</p>${loadBarNote(w) ? `<p class=loadCap>${esc(loadBarNote(w))}</p>` : ''}</div>`;
 }
 
 const stepCard = s => `<div class=stepCard><p>${esc(s.text)}</p>${minutes(s.minutes) ? `<small>${minutes(s.minutes)}</small>` : ''}</div>`;
@@ -363,12 +369,15 @@ export function wordHTML(plan) {
 
 export const infoHTML = k => `<p>План на квартал состоит из пяти блоков. Начни с рабочей задачи и выбери до трёх зон развития. Для каждой зоны определи навык, ожидаемый результат и действия.</p>${BLOCKS.map((t, i) => `<details ${i === (k >= 0 && k < 5 ? k : 0) ? 'open' : ''}><summary>${n2(i)} ${t}</summary><p>${METHOD[i]}</p></details>`).join('')}`;
 
+/** R12, R13: ответы в окне «Мои данные · изменить». Вопрос 2 (рабочая ситуация) — отдельно, его можно менять и до сборки */
 export function answerFieldsHTML(d) {
   return QUESTIONS.map((q, i) => {
+    if (i === 1) return '';
     if (i === 4) return `<label for="a4">${esc(q[0])}</label><select id=a4><option value=-1>—</option>${q.slice(2).map((v, j) => `<option value="${j}" ${d.choice[4] === j ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
-    if (d.choice[i] < 0) return '';
-    return `<label for="a${i}">${esc(q[0])}</label><textarea id="a${i}" rows=2 required>${esc(answerText(i, d.choice, d.own))}</textarea>`;
+    if (!String(d.own[i] || '').trim()) return '';
+    return answerFieldHTML(i, d.own[i], { id: `a${i}`, label: q[0], bind: false });
   }).join('');
 }
+export const storyFieldHTML = d => answerFieldHTML(1, d.own[1] || '', { id: 'a1', label: QUESTIONS[1][0], bind: false }).replace('</label>', '<b class=req aria-hidden=true>*</b></label>');
 
 export { zones, liveSteps };

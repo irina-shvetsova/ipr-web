@@ -78,11 +78,11 @@ test('final-doc R12: подпись полосы нагрузки и превы�
   const plan = structuredClone(snap.ready);
   let html = V.docBody(plan);
   const w = plan.workload;
-  assert.ok(html.includes(`План: до ${w.weekly_peak_minutes} мин в неделю · твоё время ${w.usable_budget_minutes} мин в неделю`) && !html.includes('План не помещается'));
-  plan.workload.weekly_peak_minutes = w.usable_budget_minutes + 50;
+  assert.ok(html.includes(`План: до ${w.weekly_peak_minutes} мин в неделю · твоё время ${w.budget_minutes} мин в неделю`) && !html.includes('План не помещается'));
+  plan.workload.weekly_peak_minutes = w.budget_minutes + 30;
   html = V.docBody(plan);
   assert.ok(html.includes('class="loadBar over"'));
-  assert.ok(html.includes('План не помещается в твоё время: сократи действия или выбери больше времени'));
+  assert.ok(html.includes('План не помещается в твоё время: сократи действия, убери зону или выбери больше времени'));
   delete plan.workload;
   assert.ok(!V.docBody(plan).includes('loadBar'));
 });
@@ -167,7 +167,7 @@ test('«Мои планы»: строка показывает роль, ста�
 
 test('«Мои данные»: обязательные поля со звёздочкой, «по желанию» больше нет', () => {
   const html = V.dataHTML({ d: { role: '', tasks: [], taskDraft: '', story: '', name: '', files: [], notes: [], choice: [], own: [] }, bad: null, hint: '' });
-  assert.equal((html.match(/class=req aria-hidden=true>\*/g) || []).length, 3);
+  assert.equal((html.match(/class=req aria-hidden=true>\*/g) || []).length, 2); // questions-and-workload R10
   assert.doesNotMatch(html, /по желанию/);
 });
 

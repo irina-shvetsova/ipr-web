@@ -5,28 +5,79 @@ import * as M from '../src/model.js';
 
 const snap = JSON.parse(fs.readFileSync(new URL('../demo/plan_demo.json', import.meta.url), 'utf8'));
 
+const none = [-1, -1, -1, -1, -1];
 test('R13: ответы на пять вопросов уходят в POST /plans в формате шлюза', () => {
-  const own = ['', '', 'Быстро разбираться в новом', '', ''];
-  assert.deepEqual(M.answersBody([0, 2, M.OWN, 1, 1], own), {
-    goal: { type: 'role' }, priority: 'Передать часть задач команде',
+  const own = ['Расти в своей роли', 'Отчёты приходится доделывать за команду', 'Быстро разбираться в новом', 'Часть действий осталась на потом', ''];
+  assert.deepEqual(M.answersBody([-1, -1, -1, -1, 1], own), {
+    goal: { type: 'role' }, priority: 'Отчёты приходится доделывать за команду',
     strengths: { selected: [], own: ['Быстро разбираться в новом'] }, prev_summary: 'Часть действий осталась на потом', time: '3',
   });
-  assert.deepEqual(M.answersBody([2, -1, -1, -1, 0], Array(5).fill('')), { goal: { type: 'search' }, time: '1' });
-  assert.deepEqual(M.answersBody([M.OWN, -1, -1, -1, -1], ['Стать наставником', '', '', '', '']).goal, { type: 'own', text: 'Стать наставником' });
-  // пустой свой вариант не уходит
-  assert.deepEqual(M.answersBody([M.OWN, -1, -1, -1, -1], ['  ', '', '', '', '']), {});
+  assert.deepEqual(M.answersBody([-1, -1, -1, -1, 0], ['Понять, в каком направлении развиваться', '', '', '', '']), { goal: { type: 'search' }, time: '1' });
+  assert.deepEqual(M.answersBody(none, ['Стать наставником', '', '', '', '']).goal, { type: 'own', text: 'Стать наставником' });
+  // пустое поле не уходит
+  assert.deepEqual(M.answersBody(none, ['  ', '', '', '', '']), {});
 });
 
-test('ответы плана восстанавливаются в выбор вариантов для «Мои данные»', () => {
-  const choice = [0, 2, M.OWN, 1, 2], own = ['', '', 'Своё', '', ''];
-  const back = M.choicesFromAnswers(M.answersBody(choice, own));
-  assert.deepEqual(back.choice, choice);
-  assert.equal(back.own[2], 'Своё');
+test('questions-and-workload R5: ответ на вопрос 1 → goal', () => {
+  assert.deepEqual(M.goalOf('Расти в своей роли'), { type: 'role' });
+  assert.deepEqual(M.goalOf(' Понять, в каком направлении развиваться '), { type: 'search' });
+  assert.deepEqual(M.goalOf('Подготовиться к новой роли: тимлид'), { type: 'new_role', text: 'тимлид' });
+  assert.deepEqual(M.goalOf('Расти в своей роли и взять найм'), { type: 'own', text: 'Расти в своей роли и взять найм' });
+  // E5: новая роль без описания не принимается
+  for (const t of ['Подготовиться к новой роли: ', 'Подготовиться к новой роли:']) {
+    assert.equal(M.answered(0, none, [t, '', '', '', '']), false);
+    assert.equal(M.answerError(0, none, [t, '', '', '', '']), 'Опиши роль хотя бы одной фразой');
+  }
+  // без двоеточия — свой ответ целиком
+  assert.deepEqual(M.goalOf('Подготовиться к новой роли руководителя группы'), { type: 'own', text: 'Подготовиться к новой роли руководителя группы' });
+  assert.deepEqual(M.goalOf('Подготовиться к новой роли'), { type: 'own', text: 'Подготовиться к новой роли' });
+  assert.equal(M.answered(0, none, ['Подготовиться к новой роли', '', '', '', '']), true);
+  assert.equal(M.answerMax(0, 'Подготовиться к новой роли руководителя'), 300);
+  assert.equal(M.answerError(2, none, ['', '', '', '', '']), 'Напиши ответ или выбери подсказку');
+});
+
+test('questions-and-workload R2, R6: подсказки, подтверждение замены, лимиты и счётчик', () => {
+  assert.equal(M.hintText(0, M.NEW_ROLE), 'Подготовиться к новой роли: ');
+  assert.equal(M.hintText(1, 0), 'Мы несколько раз возвращаемся к уже согласованным требованиям');
+  assert.equal(M.hintText(2, 1), 'Находить общий язык с людьми');
+  assert.equal(M.replaceNeedsConfirm(2, ''), false);
+  assert.equal(M.replaceNeedsConfirm(2, 'Находить общий язык с людьми'), false);
+  assert.equal(M.replaceNeedsConfirm(2, 'Своё'), true);
+  assert.deepEqual([0, 1, 2, 3].map(i => M.answerMax(i, '')), [300, 2000, 80, 500]);
+  assert.equal(M.answerMax(0, 'Подготовиться к новой роли: x'), 'Подготовиться к новой роли: '.length + 500);
+  assert.equal(M.answerCounter(2, 'x'.repeat(63)), '');
+  assert.equal(M.answerCounter(2, 'x'.repeat(64)), '64 / 80');
+});
+
+test('questions-and-workload R11: ответ на вопрос 2 — story целиком и первые 500 знаков в priority', () => {
+  const long = 'а'.repeat(1200);
+  const b = M.createBody({ name: '', role: 'Эксперт', tasks: ['А'], story: 'старое', choice: none, own: ['', long, '', '', ''] });
+  assert.equal(b.story, long);
+  assert.equal(b.answers.priority, long.slice(0, 500));
+});
+
+test('ответы плана восстанавливаются в поля для «Мои данные» (R8, E2)', () => {
+  const own = ['Подготовиться к новой роли: тимлид', 'Ситуация', 'Своё', 'Часть действий осталась на потом', ''];
+  const back = M.choicesFromAnswers(M.answersBody([-1, -1, -1, -1, 2], own), 'Рабочая ситуация из плана');
+  assert.deepEqual(back.own, ['Подготовиться к новой роли: тимлид', 'Рабочая ситуация из плана', 'Своё', 'Часть действий осталась на потом', '']);
+  assert.equal(back.choice[4], 2);
+  assert.equal(M.choicesFromAnswers({ goal: { type: 'role' } }).own[0], 'Расти в своей роли');
+  assert.equal(M.choicesFromAnswers({ priority: 'Другое' }, '').own[1], ''); // E3: без development_request поле пустое
+});
+
+test('questions-and-workload R7, E1: старый черновик переносится в тексты полей', () => {
+  const d = M.migrateDraft({ story: 'Отчёты доделываю сама', choice: [1, 0, 3, 2, 1], own: ['Тимлид', '', 'Своё', '', ''] });
+  assert.deepEqual(d.own, ['Подготовиться к новой роли: Тимлид', 'Отчёты доделываю сама', 'Своё', 'У меня ещё не было ИПР', '']);
+  assert.equal(d.choice[4], 1);
+  assert.equal(d.v, M.DRAFT_V);
+  assert.equal(M.migrateDraft({ story: '', choice: [0, 0, -1, -1, -1], own: [] }).own[1], 'Доводить задачи до результата в срок');
+  const fresh = { v: M.DRAFT_V, own: ['a'], choice: [] };
+  assert.equal(M.migrateDraft(fresh), fresh);
 });
 
 test('createBody обрезает пробелы и выкидывает пустые задачи', () => {
-  const b = M.createBody({ name: ' Марина ', role: ' Эксперт ', tasks: ['А', ' ', 'Б '], story: ' x ', choice: [-1, -1, -1, -1, -1], own: [] });
-  assert.deepEqual(b, { profile: { name: 'Марина', role: 'Эксперт' }, tasks: ['А', 'Б'], story: 'x', answers: {} });
+  const b = M.createBody({ name: ' Марина ', role: ' Эксперт ', tasks: ['А', ' ', 'Б '], choice: none, own: ['', ' x ', '', '', ''] });
+  assert.deepEqual(b, { profile: { name: 'Марина', role: 'Эксперт' }, tasks: ['А', 'Б'], story: 'x', answers: { priority: 'x' } });
 });
 
 test('R3: stepFor ведёт открытый план на нужный шаг', () => {
@@ -129,10 +180,9 @@ test('tester-feedback F4–F6: подписи полей и навык под н
 });
 
 test('tester-feedback F10: «новая роль» требует описания и уходит как new_role', () => {
-  const choice = [M.NEW_ROLE, 0, 0, 0, 0];
-  assert.equal(M.answered(0, choice, ['', '', '', '', '']), false);
-  assert.ok(M.needsText(0, M.NEW_ROLE) && !M.needsText(1, M.NEW_ROLE));
-  const own = ['Руководитель группы аналитики', '', '', '', ''];
+  const choice = [-1, -1, -1, -1, 0];
+  assert.equal(M.answered(0, choice, [M.NEW_ROLE_PREFIX, '', '', '', '']), false);
+  const own = [M.NEW_ROLE_PREFIX + 'Руководитель группы аналитики', '', '', '', ''];
   assert.equal(M.answered(0, choice, own), true);
   assert.deepEqual(M.answersBody(choice, own).goal, { type: 'new_role', text: 'Руководитель группы аналитики' });
 });

@@ -1,9 +1,9 @@
 // ИПР·AI, новый облик по макету v10: вход, мои планы, четыре шага, окна правки, чат, демо-онбординг.
-import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.5';
-import * as M from './model.js?v=v12.5';
-import * as V from './views.js?v=v12.5';
-import * as F from './files.js?v=v12.5';
-import { loadLib } from './libs.js?v=v12.5';
+import { HttpApi, DemoApi, DEMO_CHAT, pollDelay } from './api.js?v=v12.6';
+import * as M from './model.js?v=v12.6';
+import * as V from './views.js?v=v12.6';
+import * as F from './files.js?v=v12.6';
+import { loadLib } from './libs.js?v=v12.6';
 
 const { esc } = M;
 const $ = s => document.querySelector(s);
@@ -17,7 +17,7 @@ const store = {
 };
 const localGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const localSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* хранилище недоступно */ } };
-const emptyDraft = () => ({ name: '', role: '', tasks: [], taskDraft: '', story: '', files: [], notes: [], choice: Array(5).fill(-1), own: Array(5).fill(''), fileAsked: false });
+const emptyDraft = () => ({ name: '', role: '', tasks: [], taskDraft: '', story: '', files: [], notes: [], choice: Array(5).fill(-1), own: Array(5).fill(''), fileAsked: false, v: M.DRAFT_V });
 
 let api = null;
 const U = {
@@ -50,7 +50,7 @@ async function fail(e, { editing = false } = {}) {
   toast(e?.message || 'Что-то пошло не так');
 }
 const saveDraft = () => { if (!U.planId && !api?.demo) store.set('ipr_draft', { ...U.d, files: U.d.files.map(f => ({ name: f.name, kind: f.kind })) }); };
-const loadDraft = () => { const d = store.get('ipr_draft'); return d ? { ...emptyDraft(), ...d, files: (d.files || []).map(f => ({ ...f, lost: true })) } : null; };
+const loadDraft = () => { const d = store.get('ipr_draft'); return d ? M.migrateDraft({ ...emptyDraft(), v: undefined, ...d, files: (d.files || []).map(f => ({ ...f, lost: true })) }) : null; }; // R7, E1
 /** materials-upload E5: неотправленные файлы и уточнения цепочки переживают перезагрузку (по plan_id) */
 const pendKey = id => `ipr_pending_${id}`;
 function savePending(c) {
@@ -70,7 +70,7 @@ function setPlan(plan, uploaded) {
 async function reloadPlan() { const r = await api.getPlan(U.planId); setPlan(r.plan, r.uploaded_materials); return r.plan; }
 /** Данные шага 1 и ответы из открытого плана — для окна «Мои данные» */
 function draftFromPlan(p) {
-  const { choice, own } = M.choicesFromAnswers(p.answers);
+  const { choice, own } = M.choicesFromAnswers(p.answers, p.development_request); // R8, E2
   U.d = { ...emptyDraft(), name: p.profile?.name || '', role: p.profile?.role || '', tasks: (p.tasks || []).map(t => t.title), story: p.development_request || '', choice, own };
 }
 function clarDraft() {
@@ -205,6 +205,23 @@ function modal(title, html, onClose = null) {
 }
 dlg.addEventListener('close', () => { const f = dlg._onClose; dlg._onClose = null; f?.(); });
 const closeModal = (keep = true) => { if (keep) dlg._onClose = null; dlg.close(); };
+/** Окно подтверждения поверх текущего окна: оно остаётся открытым (questions-and-workload R2, R21–R23).
+ *  buttons: [[значение, подпись, главная?]]. Возвращает значение нажатой кнопки или null (Отмена, Esc) */
+function ask(title, text, buttons) {
+  let box = document.getElementById('ask');
+  if (!box) { box = document.createElement('dialog'); box.id = 'ask'; document.body.append(box); }
+  box.innerHTML = `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}<div class=actions>${buttons.map(([v, l, main]) => `<button type=button${main ? ' class=btn' : ''} data-ask="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
+  return new Promise(res => {
+    let val = null;
+    box.querySelectorAll('[data-ask]').forEach(b => { b.onclick = () => { val = b.dataset.ask || null; box.close(); }; });
+    box.addEventListener('close', () => res(val), { once: true });
+    box.showModal();
+    box.querySelector('.btn')?.focus();
+  });
+}
+const REBALANCE_BTN = (plain) => [['', 'Отмена'], ['plain', plain], ['rebalance', 'Пересчитать все зоны', true]];
+/** E11: в демо пересчёта нет — изменение применяется без него */
+const rebalanceChoice = v => { if (v === 'rebalance' && api.demo) { toast(M.DEMO_NO_REBALANCE); return 'plain'; } return v; };
 
 // ---------------------------------------------------------------- вход, планы, демо
 
@@ -244,7 +261,7 @@ async function startDemo() {
     const snap = await api.load();
     U.hintsText = await (await fetch('demo/hints.json')).json().catch(() => ({}));
     const c = snap.context;
-    U.d = { ...emptyDraft(), name: c.name, role: c.role, tasks: [...c.tasks], story: c.story, choice: [...c.choice], own: [...c.own], files: c.files.map(name => F.demoFile(name, M.guessKind(name))) };
+    U.d = M.migrateDraft({ ...emptyDraft(), v: c.v, name: c.name, role: c.role, tasks: [...c.tasks], story: c.story, choice: [...c.choice], own: [...c.own], files: c.files.map(name => F.demoFile(name, M.guessKind(name))) });
     Object.assign(U, { mode: 'flow', step: 'data', planId: null, plan: null, chain: null, msgs: [], hintsOff: false, hintsSeen: {}, refused: [], reached: 0 });
   } catch (e) { U.bootError = `Демо не загрузилось: ${e.message}`; U.mode = 'login'; }
   render();
@@ -305,11 +322,11 @@ async function openManager(id) {
 function begin() {
   const d = U.d;
   if (d.taskDraft.trim()) addTask();
-  const missing = [!d.role.trim(), !d.tasks.length, !d.story.trim()];
+  const missing = [!d.role.trim(), !d.tasks.length]; // R10
   if (missing.some(Boolean)) {
     U.bad = missing; U.err = 'Заполни отмеченные поля, чтобы перейти к вопросам.'; render();
     if (missing.indexOf(true) === 1) openTask(); // v11 R5
-    else $('#' + ['role', 'taskDraft', 'story'][missing.indexOf(true)])?.focus();
+    else $('#' + ['role', 'taskDraft'][missing.indexOf(true)])?.focus();
     return;
   }
   U.bad = null; U.err = '';
@@ -327,7 +344,7 @@ function addTask() { const t = U.d.taskDraft.trim(); if (t && !U.d.tasks.include
 
 function nextQuestion() {
   const i = U.qi;
-  if (!M.answered(i, U.d.choice, U.d.own)) { $('.err').textContent = i === 0 && U.d.choice[0] === M.NEW_ROLE ? 'Опиши роль хотя бы одной фразой.' : 'Выбери ответ или добавь свой вариант.'; return; }
+  if (!M.answered(i, U.d.choice, U.d.own)) { $('.err').textContent = M.answerError(i, U.d.choice, U.d.own); $('#own')?.focus(); return; } // R3, R5
   saveDraft();
   if (i < 4) { U.qi++; render(); return; }
   if (api.demo && U.planId) { U.step = 'work'; U.k = 0; render(); return; } // R37: в демо план всегда из снимка, повторной сборки нет
@@ -666,11 +683,12 @@ function addStepDialog(hid) {
 
 // ---------------------------------------------------------------- зоны (R27–R29)
 
-async function changeZones(selected, busyKey, ops = null) {
-  U.zoneBusy = new Set([busyKey]); closeModal(); render();
+/** extra = { rebalance: true } — пересчёт действий всех зон (questions-and-workload R25, R26) */
+async function changeZones(selected, busyKey, ops = null, extra = {}) {
+  U.zoneBusy = new Set(extra.rebalance ? [busyKey, ...(U.plan.selected || [])] : [busyKey]); closeModal(); render();
   let queued = false; // зону достраивает очередь: отметку «Готовлю зону…» снимает bgPoll, а не finally (Z3)
   try {
-    const r = ops ? await api.ops(U.planId, ops, 'своя зона') : await api.setAnswer(U.planId, 'prio', { selected });
+    const r = ops ? await api.ops(U.planId, ops, 'своя зона', extra) : await api.setAnswer(U.planId, 'prio', { selected }, extra);
     if (r.action_review) toast(M.reviewText(r.action_review)); else { setPlan(r.plan); if (r.job_id) { queued = true; bgPoll(r.job_id); } }
   } catch (e) {
     if (e.status === 401) return toLogin();
@@ -682,18 +700,28 @@ async function changeZones(selected, busyKey, ops = null) {
 function zoneDialog(replaceHid = null, text = '') {
   const opts = M.zoneOptions(U.plan);
   const sel = U.plan.selected || [];
-  const full = replaceHid ? '' : M.zonesFullNote(U.plan, M.zones(U.plan).length); // R24
+  const fc = replaceHid ? null : M.zoneForecast(U.plan, M.zones(U.plan).length); // R20, E6
   const next = hid => replaceHid ? sel.map(x => x === replaceHid ? hid : x) : [...sel, hid];
-  modal(replaceHid ? 'Заменить зону' : 'Добавить зону', `<p>${replaceHid ? 'Практика и другие записи этой зоны будут заменены. Остальные зоны сохранятся.' : 'Выбери ещё одно направление. Текущие зоны и правки сохранятся.'}</p>${full ? `<p class=warn>${esc(full)}</p>` : ''}
+  /** R21, R23, R24: при переборе — окно пересчёта; «Отмена» оставляет «Добавить зону» открытым */
+  const apply = async (selected, ops = null) => {
+    let extra = {};
+    if (fc?.over) {
+      const v = rebalanceChoice(await ask(M.REBALANCE_TITLE, M.rebalanceZoneText(fc), REBALANCE_BTN('Добавить без пересчёта')));
+      if (!v) return;
+      if (v === 'rebalance') extra = { rebalance: true };
+    }
+    changeZones(selected, replaceHid || 'new', ops, extra);
+  };
+  modal(replaceHid ? 'Заменить зону' : 'Добавить зону', `<p>${replaceHid ? 'Практика и другие записи этой зоны будут заменены. Остальные зоны сохранятся.' : 'Выбери ещё одно направление. Текущие зоны и правки сохранятся.'}</p>${fc ? `<p class="forecast${fc.over ? ' over' : ''}" role=status>${esc(fc.text)}</p>` : ''}
 ${opts.map(o => `<button class=opt data-zone="${esc(o.hid)}"><span><b>${esc(o.topic)}</b>${o.reason ? `<small class=reason>${esc(o.reason)}</small>` : ''}</span><span>→</span></button>`).join('') || '<p class=empty>Других направлений в разборе нет. Можно описать свою зону.</p>'}
 <form id=ownZone><label for=ownText>Своя зона</label><textarea id=ownText rows=3 placeholder="Опиши рабочую ситуацию, которую хочешь изменить">${esc(text)}</textarea><div class=err role=alert></div><button class=btn>${replaceHid ? 'Заменить на свою зону' : 'Добавить свою зону'}</button></form>`);
-  $$('[data-zone]').forEach(b => { b.onclick = () => changeZones(next(b.dataset.zone), replaceHid || 'new'); });
+  $$('[data-zone]').forEach(b => { b.onclick = () => apply(next(b.dataset.zone)); });
   $('#ownZone').onsubmit = e => {
     e.preventDefault();
     const text = $('#ownText').value.trim();
     if (text.length < 10) { $('#ownZone .err').textContent = 'Опиши рабочую ситуацию подробнее.'; return; }
     const hid = `h${Math.max(0, ...(U.plan.hypotheses || []).map(h => Number(String(h.id).slice(1)) || 0)) + 1}`;
-    changeZones(null, replaceHid || 'new', [{ op: 'own_focus', text }, { op: 'set_answer', key: 'prio', value: { selected: next(hid) } }]);
+    apply(null, [{ op: 'own_focus', text }, { op: 'set_answer', key: 'prio', value: { selected: next(hid) } }]);
   };
 }
 function removeZoneDialog(hid) {
@@ -828,10 +856,10 @@ function dataDialog() {
   const askAfter = sent => { if (M.askRebuild(sent, U.plan?.build_status, api.demo)) rebuildDialog(M.rebuildLead(sent)); };
   modal('Мои данные', `<p>Исправь данные или добавь новые. После сохранения ты вернёшься к этому же шагу.</p>
 <form id=editData><p class=hint>Обязательные поля отмечены <b class=req>*</b></p><label for=who>Имя</label><input id=who value="${esc(d.name)}"><label for=job>Роль<b class=req aria-hidden=true>*</b></label><input id=job value="${esc(d.role)}">
-<label for=quarter>Задачи квартала<b class=req aria-hidden=true>*</b> · по одной на строку</label>${canAnswers ? '' : '<p class=hint>Задачи можно изменить после сборки плана.</p>'}<textarea id=quarter rows=3 ${canAnswers ? '' : 'disabled'}>${esc(d.tasks.join('\n'))}</textarea><label for=tasks>Какую рабочую ситуацию сейчас важнее всего изменить?<b class=req aria-hidden=true>*</b></label><textarea id=tasks rows=4>${esc(d.story)}</textarea>
+<label for=quarter>Задачи квартала<b class=req aria-hidden=true>*</b> · по одной на строку</label>${canAnswers ? '' : '<p class=hint>Задачи можно изменить после сборки плана.</p>'}<textarea id=quarter rows=3 ${canAnswers ? '' : 'disabled'}>${esc(d.tasks.join('\n'))}</textarea>${V.storyFieldHTML(d)}
 <h3>Материалы</h3><div id=listFiles></div><input type=file id=extras accept="${F.ACCEPT}" multiple style="display:none"><button type=button class=link id=attach>+ Добавить файлы</button>
 <h3>Дополнительные сведения</h3><div id=pendNotes></div><div id=noteList></div><button type=button class=link id=more>+ Добавить уточнение</button>
-${d.choice.some(x => x >= 0) ? `<h3>Ответы на вопросы</h3>${canAnswers ? '' : '<p class=hint>Ответы на пять вопросов можно изменить после сборки плана.</p>'}<fieldset ${canAnswers ? '' : 'disabled'}>${V.answerFieldsHTML(d)}</fieldset>` : ''}
+${d.choice[4] >= 0 || [0, 2, 3].some(i => String(d.own[i] || '').trim()) ? `<h3>Ответы на вопросы</h3>${canAnswers ? '' : '<p class=hint>Ответы на пять вопросов можно изменить после сборки плана.</p>'}<fieldset ${canAnswers ? '' : 'disabled'}>${V.answerFieldsHTML(d)}</fieldset>` : ''}
 ${qs.length ? `<h3>Ответы на уточняющие вопросы</h3>${canClar ? '' : '<p class=hint>Ответы уже учтены в плане.</p>'}<fieldset ${canClar ? '' : 'disabled'}>${qs.map(q => `<label for="x_${esc(q.id)}">${esc(q.text)}</label><textarea rows=3 id="x_${esc(q.id)}">${esc(U.clar[q.id] || p.clarifications.answers?.[q.id] || '')}</textarea>`).join('')}</fieldset>` : ''}
 ${p ? '<p class=hint>Новые файлы и данные учтутся после пересборки плана. Для правки отдельного пункта нажми «Изменить» рядом с ним.</p>' : ''}
 <div class=err role=alert></div><div class=actions><button type=button data-close>Отмена</button><button class=btn>Сохранить изменения</button></div></form>`, () => { if (deleted) askAfter({ deleted }); });
@@ -869,17 +897,27 @@ ${p ? '<p class=hint>Новые файлы и данные учтутся пос
   $('#editData').onsubmit = async e => {
     e.preventDefault();
     const err = t => { $('#editData .err').textContent = t; };
-    const name = $('#who').value.trim(), role = $('#job').value.trim(), story = $('#tasks').value.trim();
+    const name = $('#who').value.trim(), role = $('#job').value.trim(), story = $('#a1').value.trim(); // R12: рабочая ситуация — ответ на вопрос 2
     const tasks = $('#quarter').value.split('\n').map(v => v.trim()).filter(Boolean);
     const notes = $$('#noteList textarea').map(x => x.value.trim()).filter(Boolean);
-    if (!role || !tasks.length || !story) return err('Укажи роль, задачи и рабочую ситуацию.');
+    if (!story) return err('Опиши рабочую ситуацию'); // E3
+    if (!role || !tasks.length) return err('Укажи роль и задачи.');
     const choice = d.choice.slice(), own = d.own.slice();
-    for (let i = 0; i < 4; i++) {
+    own[1] = story;
+    for (const i of [0, 2, 3]) { // R13
       const el = $('#a' + i); if (!el) continue;
-      const v = el.value.trim(); if (!v) return err('Заполни выбранные ответы.');
-      const j = M.QUESTIONS[i].slice(2).indexOf(v); choice[i] = j < 0 ? M.OWN : j; own[i] = j < 0 ? v : '';
+      own[i] = el.value.trim();
+      if (!M.answered(i, choice, own)) return err(i === 0 ? M.answerError(0, choice, own) : 'Заполни ответы на вопросы.');
     }
     if ($('#a4') && +$('#a4').value >= 0) choice[4] = +$('#a4').value;
+    // R22, R23, E8, E9: меньше времени и план не помещается — спросить до любых запросов
+    let timeExtra = {};
+    const tr = p && canAnswers ? M.timeRebalance(p, d.choice[4], choice[4]) : null;
+    if (tr) {
+      const v = rebalanceChoice(await ask(M.REBALANCE_TITLE, tr.text, REBALANCE_BTN('Сохранить без пересчёта')));
+      if (!v) return;
+      if (v === 'rebalance') timeExtra = { rebalance: true };
+    }
     if (reading.size) { // E1: отправка ждёт окончания чтения файлов
       const b = $('#editData .btn'); b.disabled = true; b.textContent = 'Читаю файлы…';
       await waitReading(); b.disabled = false; b.textContent = 'Сохранить изменения';
@@ -893,7 +931,7 @@ ${p ? '<p class=hint>Новые файлы и данные учтутся пос
       const patch = {};
       if (name !== d.name) patch.name = name;
       if (role !== d.role) patch.role = role;
-      if (story !== d.story) patch.story = story;
+      if (story !== M.storyOf(d)) patch.story = story; // R12
       const tasksChanged = canAnswers && tasks.join('\n') !== d.tasks.join('\n');
       // Новые задачи пересобирают направления, а данные и материалы переводят план в «Данные изменились»: вместе их не сохранить
       if (tasksChanged && (Object.keys(patch).length || extra.length || notes.length)) {
@@ -905,7 +943,7 @@ ${p ? '<p class=hint>Новые файлы и данные учтутся пос
       if (canAnswers) {
         for (let i = 0; i < 5; i++) {
           const a = M.answerValue(i, choice, own), b = M.answerValue(i, d.choice, d.own);
-          if (a !== undefined && JSON.stringify(a) !== JSON.stringify(b)) { const r = await api.setAnswer(U.planId, M.ANSWER_KEYS[i], a); setPlan(r.plan); if (r.job_id) dirJob = r.job_id; }
+          if (a !== undefined && JSON.stringify(a) !== JSON.stringify(b)) { const r = await api.setAnswer(U.planId, M.ANSWER_KEYS[i], a, i === 4 ? timeExtra : {}); setPlan(r.plan); if (r.job_id) dirJob = r.job_id; } // E9: rebalance только с ответом о времени
         }
         if (tasksChanged) { const r = await api.replaceTasks(U.planId, U.plan.version, tasks); jobId = r.job_id || null; }
       }
@@ -1097,7 +1135,13 @@ const ACT = {
   'task-open': () => openTask(),
   'task-close': () => closeTask(),
   begin: () => begin(),
-  choose: b => { const i = +b.dataset.i, j = +b.dataset.j; U.d.choice[i] = j; saveDraft(); render(); if (M.needsText(i, j)) $('#own')?.focus(); },
+  choose: b => { const i = +b.dataset.i, j = +b.dataset.j; U.d.choice[i] = j; saveDraft(); render(); },
+  hint: async b => { // R2: подсказка подставляет текст в поле
+    const i = +b.dataset.i, j = +b.dataset.j;
+    if (M.replaceNeedsConfirm(i, U.d.own[i]) && await ask('Заменить твой ответ подсказкой?', '', [['', 'Отмена'], ['yes', 'Заменить', true]]) !== 'yes') return;
+    U.d.own[i] = M.hintText(i, j); saveDraft(); render();
+    const t = $('#own'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  },
   next: () => nextQuestion(),
   back: () => {
     if (U.step === 'q') { if (U.qi > 0) U.qi--; else U.step = 'data'; return render(); }
@@ -1158,13 +1202,20 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target, k = t.dataset?.bind;
   if (!k) return;
-  if (k === 'own') { U.d.own[+t.dataset.i] = t.value; $('main .err').textContent = ''; saveDraft(); return; }
+  if (k === 'own') { U.d.own[+t.dataset.i] = t.value; fitAnswer(t); $('main .err').textContent = ''; saveDraft(); return; }
   if (k === 'clar') { U.clar[t.dataset.id] = t.value; $('main .err').textContent = ''; const s = $('.skip'); if (s) s.hidden = Boolean(t.value.trim()); saveClar(); return; }
   if (k === 'kind') return;
   U.d[k] = t.value; saveDraft();
   if (k === 'role') showRoles(false);
-  if (['role', 'taskDraft', 'story'].includes(k)) { refreshSetup(); if (U.bad) { const i = ['role', 'taskDraft', 'story'].indexOf(k); if (t.value.trim()) { U.bad[i] = false; $('#' + ['roleTitle', 'taskTitle', 'storyTitle'][i])?.classList.remove('bad'); } } }
+  if (['role', 'taskDraft'].includes(k)) { refreshSetup(); if (U.bad) { const i = ['role', 'taskDraft'].indexOf(k); if (t.value.trim()) { U.bad[i] = false; $('#' + ['roleTitle', 'taskTitle'][i])?.classList.remove('bad'); } } }
 });
+/** R6: лимит поля ответа зависит от текста (новая роль), счётчик — у лимита */
+function fitAnswer(t) {
+  const i = +t.dataset.q;
+  t.maxLength = M.answerMax(i, t.value);
+  const c = document.getElementById(t.id + 'Count'); if (c) c.textContent = M.answerCounter(i, t.value);
+}
+document.addEventListener('input', e => { if (e.target.dataset?.q !== undefined && !e.target.dataset.bind) fitAnswer(e.target); });
 document.addEventListener('change', e => { if (e.target.dataset?.bind === 'kind') { U.d.files[0].kind = e.target.value; saveDraft(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'taskDraft') { e.preventDefault(); ACT['task-add'](); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'email' && $('[data-act="email-login"]')) { e.preventDefault(); ACT['email-login'](); } });

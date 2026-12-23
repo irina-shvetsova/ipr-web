@@ -393,3 +393,16 @@ h1[tabindex="-1"]:focus{outline:none}
 .guestEntry{margin-top:28px;padding-top:20px;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .planRow .planName{display:flex;flex-direction:column;gap:3px;min-width:0}.planRow small{font-size:13px;overflow-wrap:anywhere}
 .section .row small{color:var(--ink)}.section{padding-top:28px}
+/* questions-and-workload: подсказки-чипы и поле ответа (R1, R2, R6) */
+.question .hintsCap{display:block;margin:6px 0 10px}
+.question .hints{display:flex;flex-wrap:wrap;gap:8px}
+.question .chip{padding:8px 14px;border:1px solid var(--l4);border-radius:18px;background:var(--l7);color:var(--accent-ink);font-size:15px;text-align:left}
+.question .chip:hover{background:var(--l6);color:var(--accent-ink)}
+small.count{display:block;text-align:right;min-height:1.2em;margin-top:4px}
+/* уровни нагрузки (R15, R16, R19, R20) */
+.box.load.reserve{border-left:3px solid #c58a00;background:#fdf6e3}.box.load.over{border-left:3px solid #aa3434;background:#fcefef}
+.box.load.reserve p{color:#7a5600}.box.load.over p{color:#aa3434}
+.loadBar.reserve .loadCap+.loadCap{color:#7a5600}.loadBar.over .loadCap{color:#aa3434}
+p.warn.over,p.forecast.over{color:#aa3434}
+p.forecast{color:var(--ink)}
+#ask{border:0;padding:28px;width:min(440px,92vw);height:auto;margin:auto}#ask .actions{flex-wrap:wrap;gap:10px}
