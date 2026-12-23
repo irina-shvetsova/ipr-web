@@ -71,22 +71,37 @@ export const CHAT_EXAMPLES = [
   'Хочу обсудить с руководителем критерии успеха.',
 ];
 
-/** Пять вопросов перед планом: [заголовок, подсказка, вариант 1, 2, 3] */
+/** Пять вопросов перед планом: [заголовок, подсказка, вариант 1, 2, 3].
+ *  questions-and-workload R1, R9: у вопросов 1–4 варианты — подсказки к открытому полю, у вопроса 5 — закрытый выбор */
 export const QUESTIONS = [
   ['Куда хочешь расти?', 'Выбери ориентир на ближайший квартал.', 'Расти в своей роли', 'Подготовиться к новой роли', 'Понять, в каком направлении развиваться'],
-  ['Что сейчас важнее всего в работе?', 'Выбери одну задачу, на которой можно тренироваться.', 'Доводить задачи до результата в срок', 'Договариваться о приоритетах с коллегами', 'Передать часть задач команде'],
+  ['Какую рабочую ситуацию сейчас важнее всего изменить?', 'Опиши, что происходит и почему тебе важно это изменить. Подсказки помогут начать', 'Мы несколько раз возвращаемся к уже согласованным требованиям…', 'Задачи не доходят до результата в срок…', 'Трудно договориться о приоритетах с коллегами…'],
   ['Что у тебя уже хорошо получается?', 'На эту сильную сторону можно опереться в практике.', 'Структурировать информацию', 'Находить общий язык с людьми', 'Замечать риски заранее'],
   ['Как прошёл прошлый ИПР?', 'Так мы поймём, стоит ли продолжать начатое.', 'Удалось выполнить основную часть', 'Часть действий осталась на потом', 'У меня ещё не было ИПР'],
   ['Сколько времени есть на развитие?', 'Прикинь, сколько времени получится выделять каждую неделю.', 'До 1 часа', '2–3 часа', 'От 4 часов'],
 ];
 export const TIME_IDS = ['1', '3', '5'];
-export const OWN = 3; // индекс варианта «Свой»
-/** У вопроса о времени варианта «Свой» нет: шлюзу нужен бюджет из списка */
+/** У вопроса о времени открытого поля нет: шлюзу нужен бюджет из списка (R4) */
 export const hasOwn = i => i !== 4;
 export const NEW_ROLE = 1; // «Подготовиться к новой роли» в первом вопросе (tester-feedback F10)
 export const ROLE_TEXT_MAX = 500;
-/** Нужно ли поле со своим текстом под выбранным вариантом */
-export const needsText = (i, c) => (c === OWN && hasOwn(i)) || (i === 0 && c === NEW_ROLE);
+/** R5: подсказка «Подготовиться к новой роли» подставляет этот текст, роль пишется после двоеточия */
+export const NEW_ROLE_PREFIX = 'Подготовиться к новой роли: ';
+const NEW_ROLE_RX = /^\s*Подготовиться к новой роли\s*:\s*/i; // R5: только с двоеточием, иначе свой ответ
+/** R6: лимиты ответов 1–4 — лимиты ядра (goal own 300, рабочая ситуация 2000, сильная сторона 80, прошлый ИПР 500) */
+export const ANSWER_MAX = [300, 2000, 80, 500];
+export const PRIORITY_MAX = 500;
+/** R6: maxlength поля по текущему тексту: для «новой роли» 500 знаков после двоеточия */
+export const answerMax = (i, text = '') => (i === 0 && NEW_ROLE_RX.test(text) ? NEW_ROLE_PREFIX.length + ROLE_TEXT_MAX : ANSWER_MAX[i]);
+/** R6: счётчик «N / лимит», когда до лимита 20% или меньше */
+export const answerCounter = (i, text = '') => { const max = answerMax(i, text), n = String(text).length; return max - n <= max * 0.2 ? `${n} / ${max}` : ''; };
+/** R2: текст, который подсказка j подставляет в поле вопроса i (без многоточия в конце) */
+export const hintText = (i, j) => (i === 0 && j === NEW_ROLE ? NEW_ROLE_PREFIX : QUESTIONS[i][j + 2].replace(/…$/, ''));
+/** R2: подтверждать замену — в поле свой текст, а не одна из подсказок */
+export const replaceNeedsConfirm = (i, text) => {
+  const t = String(text || '').trim();
+  return Boolean(t) && ![0, 1, 2].some(j => hintText(i, j).trim() === t);
+};
 export const ANSWER_KEYS = ['goal', 'priority', 'strengths', 'prev_summary', 'time'];
 
 export const ROLES = ['Руководитель группы', 'Руководитель отдела', 'Эксперт', 'Менеджер проекта'];
@@ -130,57 +145,87 @@ export const askFile = d => !(d?.files || []).length && !d?.fileAsked;
 /** R11: type_hint по выбранному типу */
 export const typeHint = kind => (kind === '360' ? '360' : 'other');
 
-/** Текст ответа на вопрос i: вариант или свой ввод */
+/** Текст ответа на вопрос i: у вопросов 1–4 — текст поля (own[i]), у вопроса 5 — выбранный вариант */
 export function answerText(i, choice, own) {
-  const c = choice[i];
-  if (c === OWN) return String(own[i] || '').trim();
-  return c >= 0 ? QUESTIONS[i][c + 2] : '';
+  if (hasOwn(i)) return String(own[i] || '').trim();
+  return choice[i] >= 0 ? QUESTIONS[i][choice[i] + 2] : '';
 }
-export const answered = (i, choice, own) => choice[i] >= 0 && Boolean(answerText(i, choice, own)) && (hasOwn(i) || choice[i] !== OWN)
-  && !(i === 0 && choice[0] === NEW_ROLE && !String(own[0] || '').trim()); // F10, E6
+/** R5: новая роль без описания */
+const emptyNewRole = text => NEW_ROLE_RX.test(text) && !text.replace(NEW_ROLE_RX, '').trim();
+export const answered = (i, choice, own) => Boolean(answerText(i, choice, own)) && !(i === 0 && emptyNewRole(answerText(0, choice, own)));
+/** R3, R5, E5: текст ошибки, если ответ не принят */
+export const answerError = (i, choice, own) => (i === 0 && emptyNewRole(answerText(0, choice, own)) ? 'Опиши роль хотя бы одной фразой' : i === 4 ? 'Выбери вариант' : 'Напиши ответ или выбери подсказку');
 
-/** Ответы на пять вопросов в формате POST /plans (R13) */
+/** R5: ответ на первый вопрос → goal для ядра */
+export function goalOf(text) {
+  const t = String(text || '').trim();
+  if (t === QUESTIONS[0][2]) return { type: 'role' };
+  if (t === QUESTIONS[0][4]) return { type: 'search' };
+  if (NEW_ROLE_RX.test(t)) return { type: 'new_role', text: t.replace(NEW_ROLE_RX, '').trim().slice(0, ROLE_TEXT_MAX) };
+  return { type: 'own', text: t.slice(0, ANSWER_MAX[0]) };
+}
+
+/** Ответы на пять вопросов в формате POST /plans (R13). R11: ответ на вопрос 2 — первые 500 знаков в priority */
 export function answersBody(choice, own) {
   const out = {};
-  if (answered(0, choice, own)) {
-    out.goal = choice[0] === 0 ? { type: 'role' } : choice[0] === 2 ? { type: 'search' }
-      : choice[0] === NEW_ROLE ? { type: 'new_role', text: String(own[0]).trim().slice(0, ROLE_TEXT_MAX) } : { type: 'own', text: answerText(0, choice, own) };
-  }
-  if (answered(1, choice, own)) out.priority = answerText(1, choice, own);
-  if (answered(2, choice, own)) out.strengths = { selected: [], own: [answerText(2, choice, own)] };
-  if (answered(3, choice, own)) out.prev_summary = answerText(3, choice, own);
+  if (answered(0, choice, own)) out.goal = goalOf(answerText(0, choice, own));
+  if (answered(1, choice, own)) out.priority = answerText(1, choice, own).slice(0, PRIORITY_MAX);
+  if (answered(2, choice, own)) out.strengths = { selected: [], own: [answerText(2, choice, own).slice(0, ANSWER_MAX[2])] };
+  if (answered(3, choice, own)) out.prev_summary = answerText(3, choice, own).slice(0, ANSWER_MAX[3]);
   if (answered(4, choice, own)) out.time = TIME_IDS[choice[4]];
   return out;
 }
 /** Значение одного ответа для PUT /plans/{id}/answers/{key} */
 export const answerValue = (i, choice, own) => answersBody(choice, own)[ANSWER_KEYS[i]];
+/** R11, R12: рабочая ситуация — ответ на вопрос 2 */
+export const storyOf = d => answerText(1, d.choice || [], d.own || []);
 
-/** Обратно: ответы плана → выбор вариантов (для «Мои данные» у открытого плана) */
-export function choicesFromAnswers(answers = {}) {
+/** questions-and-workload R28: «Твоя рабочая задача» не дублирует рабочую ситуацию */
+export function showPriority(plan) {
+  const pr = String(plan?.answers?.priority || '').trim();
+  return Boolean(pr) && !String(plan?.development_request || '').trim().startsWith(pr);
+}
+
+/** Обратно: ответы плана → тексты полей (R8). devRequest — рабочая ситуация плана (R12, E2, E3) */
+export function choicesFromAnswers(answers = {}, devRequest = '') {
   const choice = Array(5).fill(-1), own = Array(5).fill('');
-  const pick = (i, text) => {
-    if (!text) return;
-    const j = QUESTIONS[i].slice(2).indexOf(text);
-    if (j >= 0) choice[i] = j; else if (hasOwn(i)) { choice[i] = OWN; own[i] = text; }
-  };
   const g = answers.goal;
-  if (g?.type === 'role') choice[0] = 0;
-  else if (g?.type === 'search') choice[0] = 2;
-  else if (g?.type === 'new_role') { choice[0] = NEW_ROLE; own[0] = g.text || ''; }
-  else if (g?.type === 'own') pick(0, g.text);
-  pick(1, answers.priority);
-  pick(2, answers.strengths?.own?.[0]);
-  pick(3, answers.prev_summary);
+  if (g?.type === 'role') own[0] = QUESTIONS[0][2];
+  else if (g?.type === 'search') own[0] = QUESTIONS[0][4];
+  else if (g?.type === 'new_role') own[0] = NEW_ROLE_PREFIX + (g.text || '');
+  else if (g?.type === 'own' || g?.type === 'compare') own[0] = g.text || '';
+  own[1] = String(devRequest || '').trim();
+  own[2] = answers.strengths?.own?.[0] || '';
+  own[3] = answers.prev_summary || '';
   if (TIME_IDS.includes(answers.time)) choice[4] = TIME_IDS.indexOf(answers.time);
   return { choice, own };
 }
 
-/** Тело POST /plans из данных шага 1 и ответов шага 2 */
+/** R7, E1: черновик старого вида (выбор варианта + свой текст, рабочая ситуация на шаге 1) → тексты полей */
+export const DRAFT_V = 2;
+export function migrateDraft(d) {
+  if (!d || d.v === DRAFT_V) return d;
+  const choice = [...(d.choice || Array(5).fill(-1))], old = [...(d.own || Array(5).fill(''))];
+  const own = Array(5).fill('');
+  for (let i = 0; i < 4; i++) {
+    const c = choice[i];
+    if (i === 0 && c === NEW_ROLE) own[0] = NEW_ROLE_PREFIX + String(old[0] || '').trim();
+    else if (c === 3) own[i] = String(old[i] || '').trim(); // прежний «Свой вариант»
+    else if (c >= 0) own[i] = (i === 1 ? OLD_PRIORITY : QUESTIONS[i])[c + 2] || '';
+    choice[i] = -1;
+  }
+  if (String(d.story || '').trim()) own[1] = String(d.story).trim(); // E1
+  return { ...d, choice, own, story: own[1], v: DRAFT_V };
+}
+/** Варианты прежнего вопроса 2 — для переноса старых черновиков (E1) */
+const OLD_PRIORITY = ['', '', 'Доводить задачи до результата в срок', 'Договариваться о приоритетах с коллегами', 'Передать часть задач команде'];
+
+/** Тело POST /plans из данных шага 1 и ответов шага 2 (R11: story — ответ на вопрос 2) */
 export function createBody(d) {
   return {
     profile: { name: String(d.name || '').trim(), role: String(d.role || '').trim() },
     tasks: (d.tasks || []).map(t => String(t).trim()).filter(Boolean),
-    story: String(d.story || '').trim(),
+    story: storyOf(d),
     answers: answersBody(d.choice, d.own),
   };
 }
@@ -321,18 +366,49 @@ export function meetingExtras(plan) {
   };
 }
 
-/** Нагрузка для блока «Практика» */
+/** Бюджет в неделю по ответу о времени — как timeBudget в core */
+export const TIME_BUDGET = { '0': 15, '1': 60, '3': 120, '5': 240 };
+/** questions-and-workload R14: уровень по P, U (на действия) и B (весь бюджет) — как workloadLevel в core */
+export const loadLevel = (peak, usable, full) => (peak > full ? 'over' : peak > usable ? 'reserve' : 'ok');
+/** Нагрузка плана: peak — P, budget — U, full — B, level — R14; null, если нагрузка неизвестна */
 export function workloadLine(plan) {
   const w = plan?.workload;
   if (!w || !Number.isFinite(w.usable_budget_minutes)) return null;
-  return { peak: w.weekly_peak_minutes || 0, budget: w.usable_budget_minutes, over: (w.weekly_peak_minutes || 0) > w.usable_budget_minutes };
+  const peak = w.weekly_peak_minutes || 0, budget = w.usable_budget_minutes;
+  const full = Number.isFinite(w.budget_minutes) ? w.budget_minutes : TIME_BUDGET[plan?.answers?.time] ?? Math.round(budget / 0.8);
+  const level = loadLevel(peak, budget, full);
+  return { peak, budget, full, level, over: level === 'over', complete: w.complete !== false };
 }
-/** tester-feedback R19: строка нагрузки словами */
+/** R15: строка нагрузки в блоке «Практика» */
 export function workloadText(w) {
-  return w.over
-    ? `Практика займёт до ${w.peak} мин в самую загруженную неделю — больше, чем ${w.budget} мин на действия. Сократи действия или согласуй больше времени`
-    : `Практика займёт до ${w.peak} мин в самую загруженную неделю. На действия у тебя около ${w.budget} мин в неделю, остальное — запас`;
+  if (w.level === 'over') return `Практика — до ${w.peak} мин в неделю, а у тебя ${w.full}. Сократи действия, убери зону или выбери больше времени`;
+  if (w.level === 'reserve') return `Практика — до ${w.peak} мин в неделю из ${w.full}. Запаса на срывы почти не осталось, лучше сократить действия`;
+  return `Практика — до ${w.peak} мин в самую загруженную неделю из ${w.full}. Остальное — запас на срывы`;
 }
+/** R16: вторая строка полосы нагрузки в документе */
+export const loadBarNote = w => (w.level === 'over' ? 'План не помещается в твоё время: сократи действия, убери зону или выбери больше времени' : w.level === 'reserve' ? 'Запаса на срывы почти не осталось' : '');
+/** R19: строка рядом со счётчиком зон при переборе */
+export const overZonesText = w => (w?.complete && w.level === 'over' ? `План не помещается в твоё время: ${w.peak} мин из ${w.full}` : '');
+/** R20: прогноз в окне «Добавить зону»: F = P + ⌈U / (N + 1)⌉. null — нагрузка неизвестна (E6) */
+export function zoneForecast(plan, count) {
+  const w = workloadLine(plan);
+  if (!w || !w.complete) return null;
+  const f = w.peak + Math.ceil(w.budget / (count + 1));
+  return { peak: w.peak, f, full: w.full, over: f > w.full, text: `Сейчас практика — до ${w.peak} мин в неделю. С новой зоной станет около ${f} мин, у тебя ${w.full}` };
+}
+/** R21: текст окна пересчёта при добавлении зоны */
+export const REBALANCE_TITLE = 'План не поместится в твоё время';
+const REBALANCE_TAIL = 'Чтобы уложиться, ИИ заново соберёт действия всех зон. Ручные правки в действиях пропадут, текущая версия останется в „Истории версий“';
+export const rebalanceZoneText = fc => `С новой зоной практика займёт около ${fc.f} мин в неделю, а у тебя ${fc.full}. ${REBALANCE_TAIL}`;
+/** R22: окно пересчёта при уменьшении времени. from, to — индексы вариантов вопроса 5; null — окно не нужно (E8) */
+export function timeRebalance(plan, from, to) {
+  if (!(from >= 0 && to >= 0 && to < from)) return null;
+  const w = workloadLine(plan);
+  const full = TIME_BUDGET[TIME_IDS[to]];
+  if (!w || !w.complete || w.peak <= full) return null;
+  return { full, peak: w.peak, text: `С новым временем у тебя ${full} мин в неделю, а практика занимает ${w.peak}. ${REBALANCE_TAIL}` };
+}
+export const DEMO_NO_REBALANCE = 'В демо пересчёт недоступен';
 
 // ---------------------------------------------------------------- tester-feedback R21–R24: рекомендация по времени
 
@@ -355,12 +431,6 @@ export function zonesCounter(plan, count) {
   if (n == null) return { text: `${count} из 3 зон`, warn: '' };
   return { text: `${count} ${zonesWord(count)} · рекомендуем ${n}`, warn: count > n ? 'Зон больше, чем помещается в твоё время: действия придётся сокращать' : '' };
 }
-/** R24: строка в окне «Добавить зону», когда зон уже столько, сколько помещается во время */
-export function zonesFullNote(plan, count) {
-  const n = recommendedZones(plan);
-  return n != null && count >= n ? 'Сейчас зон уже столько, сколько помещается в твоё время. Новая зона добавит нагрузку' : '';
-}
-
 // ---------------------------------------------------------------- tester-feedback R7: просьбы про зоны в демо (как в core tutor.js)
 
 const ZONE_WORD = /(?:^|[^а-яё])зон[уы](?![а-яё])/i;

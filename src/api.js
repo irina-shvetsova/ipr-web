@@ -1,5 +1,5 @@
 // Клиент шлюза ipr-core и демо-режим без шлюза (снимки demo/plan_demo.json).
-import { zoneAsk, zoneReply } from './model.js?v=v12.5';
+import { zoneAsk, zoneReply } from './model.js?v=v12.6';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
@@ -67,7 +67,8 @@ export class HttpApi {
   upload(planId, name, text, typeHint) { return this.req('POST', `/plans/${planId}/materials`, { file_name: name, text: String(text ?? ''), ...(typeHint ? { type_hint: typeHint } : {}) }); }
   deleteMaterial(planId, mid) { return this.req('DELETE', `/plans/${planId}/materials/${encodeURIComponent(mid)}`); }
   saveProfile(planId, patch) { return this.req('PUT', `/plans/${planId}/profile`, patch); }
-  setAnswer(planId, key, value) { return this.req('PUT', `/plans/${planId}/answers/${key}`, { value }); }
+  /** questions-and-workload R26: extra = { rebalance: true } — пересчёт действий всех зон */
+  setAnswer(planId, key, value, extra = {}) { return this.req('PUT', `/plans/${planId}/answers/${key}`, { value, ...extra }); }
   replaceTasks(planId, version, tasks) { return this.req('PUT', `/plans/${planId}/tasks`, { version, tasks }); }
   build(planId) { return this.req('POST', `/plans/${planId}/build`); }
   job(jobId) { return this.req('GET', `/jobs/${jobId}`); }

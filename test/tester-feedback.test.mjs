@@ -95,11 +95,9 @@ test('R18: поле first_step_trigger подписано «Ситуация д�
   assert.ok(doc.includes('Ситуация для практики') && !doc.includes('Первый шаг'));
 });
 
-test('R19: строка нагрузки словами, при превышении — совет', () => {
-  assert.equal(M.workloadText({ peak: 13, budget: 48, over: false }), 'Практика займёт до 13 мин в самую загруженную неделю. На действия у тебя около 48 мин в неделю, остальное — запас');
-  assert.equal(M.workloadText({ peak: 70, budget: 48, over: true }), 'Практика займёт до 70 мин в самую загруженную неделю — больше, чем 48 мин на действия. Сократи действия или согласуй больше времени');
+test('R19 (обновлено questions-and-workload R15): строка нагрузки словами', () => {
   const html = V.workHTML({ plan: snap.ready, zoneBusy: new Set(), hint: '' }, 1, '');
-  assert.ok(html.includes('<small>Нагрузка</small><p>Практика займёт до 20 мин'));
+  assert.ok(html.includes('<small>Нагрузка</small><p>Практика — до 20 мин в самую загруженную неделю из 120. Остальное — запас на срывы'));
   assert.ok(!html.includes('Пик в неделю'));
 });
 
@@ -143,7 +141,6 @@ test('E9: ответа о времени нет — «N из 3 зон», пре�
   assert.ok(html.includes('<span>2 из 3 зон</span>'));
   assert.ok(html.includes(`<p>${M.BLOCK_LEADS[0]}</p>`));
   assert.ok(!html.includes('Зон больше'));
-  assert.equal(M.zonesFullNote(withTime(null), 3), '');
 });
 
 test('E10: смена времени пересчитывает подзаголовок и счётчик при отрисовке, зоны не удаляются', () => {
@@ -155,8 +152,7 @@ test('E10: смена времени пересчитывает подзагол
   assert.equal(plan.selected.length, 2);
 });
 
-test('R24: окно «Добавить зону» при N >= n предупреждает о нагрузке', () => {
-  assert.equal(M.zonesFullNote(withTime('3'), 2), 'Сейчас зон уже столько, сколько помещается в твоё время. Новая зона добавит нагрузку');
-  assert.equal(M.zonesFullNote(withTime('5'), 2), '');
-  assert.match(app, /const full = replaceHid \? '' : M\.zonesFullNote\(U\.plan, M\.zones\(U\.plan\)\.length\);/);
+test('R24 заменён прогнозом (questions-and-workload R20): строки zonesFullNote больше нет', () => {
+  assert.equal(M.zonesFullNote, undefined);
+  assert.match(app, /const fc = replaceHid \? null : M\.zoneForecast\(U\.plan, M\.zones\(U\.plan\)\.length\);/);
 });

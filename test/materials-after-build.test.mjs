@@ -110,5 +110,5 @@ test('R13–R18, E7: окно на шаге 1 и переход к вопрос�
   assert.match(begin, /\(\) => \{ U\.d\.fileAsked = true; saveDraft\(\); \}\);/, 'R17, E7: любой ответ запоминается');
   assert.match(begin, /noFile'\)\.onclick = \(\) => \{ closeModal\(false\); toQuestions\(\); \}/, 'R16');
   assert.match(begin, /addFile'\)\.onclick = \(\) => \{ closeModal\(false\); \$\('#file'\)\?\.click\(\); \}/, 'R15');
-  assert.match(app, /own: Array\(5\)\.fill\(''\), fileAsked: false \}\)/, 'R17: сброс с новым черновиком');
+  assert.match(app, /own: Array\(5\)\.fill\(''\), fileAsked: false, v: M\.DRAFT_V \}\)/, 'R17: сброс с новым черновиком');
 });
